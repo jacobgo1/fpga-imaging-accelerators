@@ -53,12 +53,12 @@ enum activation {
     LEAKY_CLAMP16     // both
 };
 
-// sum * 2^-SHIFT rounded half up (a negative SHIFT shifts left, exactly), then ACT.
-template<int ACT, int ACT_MAX, int SHIFT>
+// sum * 2^-ROUND_BITS rounded half up (a negative ROUND_BITS shifts left, exactly), then ACT.
+template<int ACT, int ACT_MAX, int ROUND_BITS>
 int32_t finish(int32_t sum) {
     #pragma HLS INLINE
-    const int64_t r = SHIFT <= 0 ? (int64_t)sum * ((int64_t)1 << (SHIFT < 0 ? -SHIFT : 0))
-                                 : ((int64_t)sum + ((int64_t)1 << (SHIFT > 0 ? SHIFT - 1 : 0))) >> SHIFT;
+    const int64_t r = ROUND_BITS <= 0 ? (int64_t)sum * ((int64_t)1 << (ROUND_BITS < 0 ? -ROUND_BITS : 0))
+                                 : ((int64_t)sum + ((int64_t)1 << (ROUND_BITS > 0 ? ROUND_BITS - 1 : 0))) >> ROUND_BITS;
     const int64_t v = (ACT == LEAKY || ACT == LEAKY_CLAMP16) && r < 0 ? (r * 41 + 2048) >> 12 : r;
     if (ACT == RELU) return v < 0 ? 0 : v > ACT_MAX ? ACT_MAX : (int32_t)v;
     if (ACT == CLAMP16 || ACT == LEAKY_CLAMP16) return v < -32768 ? -32768 : v > 32767 ? 32767 : (int32_t)v;
@@ -90,110 +90,110 @@ void put(hls::stream<W>& to, int, int, const W& v) {
     to.write(v);
 }
 
-// Conv2d, same padding, K = 1 or 3: OUT channels from IN_A channels of a, then IN_B of b
+// Conv2d, same padding, KERNEL_SIZE = 1 or 3: OUT_CHANNELS channels from IN_A channels of a, then IN_B of b
 // (torch.cat([a, b], dim=1); IN_B = 0 for one input, b is then never read). UPSAMPLED:
 // the inputs are half the size and read at (y/2, x/2), nearest-neighbour upsampling.
 //
-// One pipelined loop over pixel, output chunk, tap and input chunk: UI inputs times
-// UO outputs a step, H*W*K*K*(IN/UI)*(OUT/UO) steps a patch. The taps are not
+// One pipelined loop over pixel, output chunk, tap and input chunk: CHP_IN inputs times
+// CHP_OUT outputs a step, MAP_HEIGHT*MAP_WIDTH*KERNEL_SIZE*KERNEL_SIZE*(IN_CHANNELS/CHP_IN)*(OUT_CHANNELS/CHP_OUT) steps a patch. The taps are not
 // unrolled: a step reads one input pixel, so there is no 3x3 window to build.
-template<int H, int W, int IN_A, int IN_B, int OUT, int K, int UI, int UO, int ACT, int ACT_MAX,
-         int BIAS_SHIFT, int SHIFT, bool UPSAMPLED,
-         const int8_t (&WEIGHT)[OUT][IN_A + IN_B][K][K], const int8_t (&BIAS)[OUT],
+template<int MAP_HEIGHT, int MAP_WIDTH, int IN_A, int IN_B, int OUT_CHANNELS, int KERNEL_SIZE, int CHP_IN, int CHP_OUT, int ACT, int ACT_MAX,
+         int BIAS_SHIFT, int ROUND_BITS, bool UPSAMPLED,
+         const int8_t (&WEIGHT)[OUT_CHANNELS][IN_A + IN_B][KERNEL_SIZE][KERNEL_SIZE], const int8_t (&BIAS)[OUT_CHANNELS],
          typename TI, typename TO, typename WORD_A, typename WORD_B, typename SRC_A, typename SRC_B, typename SINK>
 void conv_body(SRC_A& a, SRC_B& b, SINK& out) {
     #pragma HLS INLINE
-    constexpr int IN = IN_A + IN_B, PAD = (K - 1) / 2, TAPS = K * K;
-    constexpr int IC = IN / UI, IC_A = IN_A / UI, OC = OUT / UO;
-    constexpr int STEPS = OC * TAPS * IC;   // a pixel's steps
-    static_assert(IN_A % UI == 0 && IN_B % UI == 0, "an input chunk must come from one input");
-    static_assert(OUT % UO == 0, "UO must divide the output channels");
+    constexpr int IN_CHANNELS = IN_A + IN_B, PAD = (KERNEL_SIZE - 1) / 2, TAPS = KERNEL_SIZE * KERNEL_SIZE;
+    constexpr int G_IN = IN_CHANNELS / CHP_IN, G_IN_A = IN_A / CHP_IN, G_OUT = OUT_CHANNELS / CHP_OUT;
+    constexpr int STEPS_PER_PIXEL = G_OUT * TAPS * G_IN;   // a pixel's steps
+    static_assert(IN_A % CHP_IN == 0 && IN_B % CHP_IN == 0, "an input group must come from one input");
+    static_assert(OUT_CHANNELS % CHP_OUT == 0, "CHP_OUT must divide the output channels");
 
-    // The weights in the order the steps use them, UO x UI a step, and the biases at the
+    // The weights in the order the steps use them, CHP_OUT x CHP_IN a step, and the biases at the
     // sums' fraction bits. Static and loaded on the first patch only: reloading every
     // patch would take as long as the conv itself in the big layers.
-    static int8_t w[OC * TAPS * IC][UO][UI];
-    #pragma HLS ARRAY_PARTITION variable=w type=complete dim=2
-    #pragma HLS ARRAY_PARTITION variable=w type=complete dim=3
-    static int32_t bias[OC][UO];
+    static int8_t weights[G_OUT * TAPS * G_IN][CHP_OUT][CHP_IN];
+    #pragma HLS ARRAY_PARTITION variable=weights type=complete dim=2
+    #pragma HLS ARRAY_PARTITION variable=weights type=complete dim=3
+    static int32_t bias[G_OUT][CHP_OUT];
     #pragma HLS ARRAY_PARTITION variable=bias type=complete dim=2
     static bool loaded = false;
     if (!loaded) {
-        load: for (int o = 0; o < OUT; o++) {
-            for (int i = 0; i < IN; i++)
+        load: for (int o = 0; o < OUT_CHANNELS; o++) {
+            for (int i = 0; i < IN_CHANNELS; i++)
                 for (int t = 0; t < TAPS; t++) {
                     #pragma HLS PIPELINE II=1
-                    w[((o / UO) * TAPS + t) * IC + i / UI][o % UO][i % UI] = WEIGHT[o][i][t / K][t % K];
+                    weights[((o / CHP_OUT) * TAPS + t) * G_IN + i / CHP_IN][o % CHP_OUT][i % CHP_IN] = WEIGHT[o][i][t / KERNEL_SIZE][t % KERNEL_SIZE];
                 }
-            bias[o / UO][o % UO] = (int32_t)BIAS[o] * ((int32_t)1 << BIAS_SHIFT);
+            bias[o / CHP_OUT][o % CHP_OUT] = (int32_t)BIAS[o] * ((int32_t)1 << BIAS_SHIFT);
         }
         loaded = true;
     }
 
-    int32_t acc[UO] = {};   // each pixel's first step starts from the bias
-    #pragma HLS ARRAY_PARTITION variable=acc type=complete
-    TO res[OUT];            // the pixel's outputs, a register each
-    #pragma HLS ARRAY_PARTITION variable=res type=complete
+    int32_t iterating_sum[CHP_OUT] = {};   // each pixel's first step starts from the bias
+    #pragma HLS ARRAY_PARTITION variable=iterating_sum type=complete
+    TO outputs[OUT_CHANNELS];            // the pixel's outputs, a register each
+    #pragma HLS ARRAY_PARTITION variable=outputs type=complete
     WORD_A pa = WORD_A();   // the pixel read, held while a stream's pixel is worked on
     WORD_B pb = WORD_B();
-    int row = 0, col = 0, oc = 0, tap = 0, ic = 0;
-    steps: for (int s = 0; s < H * W * STEPS; s++) {
+    int row = 0, col = 0, output_group = 0, tap = 0, input_group = 0;
+    steps: for (int step = 0; step < MAP_HEIGHT * MAP_WIDTH * STEPS_PER_PIXEL; step++) {
         #pragma HLS PIPELINE II=1
-        const int y = row + tap / K - PAD, x = col + tap % K - PAD;
-        const bool inside = y >= 0 && y < H && x >= 0 && x < W;
+        const int y = row + tap / KERNEL_SIZE - PAD, x = col + tap % KERNEL_SIZE - PAD;
+        const bool inside = y >= 0 && y < MAP_HEIGHT && x >= 0 && x < MAP_WIDTH;
         const int sy = inside ? (UPSAMPLED ? y / 2 : y) : 0, sx = inside ? (UPSAMPLED ? x / 2 : x) : 0;
-        const bool next = oc == 0 && tap == 0 && ic == 0;   // a new pixel
+        const bool next = output_group == 0 && tap == 0 && input_group == 0;   // a new pixel
 
-        // This step's UI inputs; a border tap reads zeros. Each chunk at a fixed place in
+        // This step's CHP_IN inputs; a border tap reads zeros. Each chunk at a fixed place in
         // the word, the run-time choice which of them: a multiplexer.
         pa = fetch(a, sy, sx, next, pa);
         if (IN_B > 0) pb = fetch(b, sy, sx, next, pb);
-        TI v[UI];
-        #pragma HLS ARRAY_PARTITION variable=v type=complete
-        for (int i = 0; i < UI; i++) {
+        TI taps[CHP_IN];
+        #pragma HLS ARRAY_PARTITION variable=taps type=complete
+        for (int i = 0; i < CHP_IN; i++) {
             #pragma HLS UNROLL
-            TI chunk[IC];
-            #pragma HLS ARRAY_PARTITION variable=chunk type=complete
-            for (int g = 0; g < IC; g++) {
+            TI group_values[G_IN];
+            #pragma HLS ARRAY_PARTITION variable=group_values type=complete
+            for (int group = 0; group < G_IN; group++) {
                 #pragma HLS UNROLL
-                chunk[g] = g < IC_A ? pa[g * UI + i] : pb[(IN_B > 0 ? g - IC_A : 0) * UI + i];
+                group_values[group] = group < G_IN_A ? pa[group * CHP_IN + i] : pb[(IN_B > 0 ? group - G_IN_A : 0) * CHP_IN + i];
             }
-            v[i] = inside ? chunk[ic] : (TI)0;
+            taps[i] = inside ? group_values[input_group] : (TI)0;
         }
 
-        const int step = (oc * TAPS + tap) * IC + ic;
-        const bool first = tap == 0 && ic == 0, last = tap == TAPS - 1 && ic == IC - 1;
-        for (int j = 0; j < UO; j++) {
+        const int weight_index = (output_group * TAPS + tap) * G_IN + input_group;
+        const bool first = tap == 0 && input_group == 0, last = tap == TAPS - 1 && input_group == G_IN - 1;
+        for (int j = 0; j < CHP_OUT; j++) {
             #pragma HLS UNROLL
-            int32_t sum = first ? bias[oc][j] : acc[j];
-            for (int i = 0; i < UI; i++) {
+            int32_t sum = first ? bias[output_group][j] : iterating_sum[j];
+            for (int i = 0; i < CHP_IN; i++) {
                 #pragma HLS UNROLL
-                sum += (int32_t)v[i] * (int32_t)w[step][j][i];
+                sum += (int32_t)taps[i] * (int32_t)weights[weight_index][j][i];
             }
-            acc[j] = sum;
-            const TO done = (TO)finish<ACT, ACT_MAX, SHIFT>(sum);
-            for (int g = 0; g < OC; g++) {
+            iterating_sum[j] = sum;
+            const TO done = (TO)finish<ACT, ACT_MAX, ROUND_BITS>(sum);
+            for (int group = 0; group < G_OUT; group++) {
                 #pragma HLS UNROLL
-                if (last && oc == g) res[g * UO + j] = done;
+                if (last && output_group == group) outputs[group * CHP_OUT + j] = done;
             }
         }
-        if (last && oc == OC - 1) {
-            word<TO, OUT> result;
-            for (int k = 0; k < OUT; k++) {
+        if (last && output_group == G_OUT - 1) {
+            word<TO, OUT_CHANNELS> result;
+            for (int k = 0; k < OUT_CHANNELS; k++) {
                 #pragma HLS UNROLL
-                result[k] = res[k];
+                result[k] = outputs[k];
             }
             put(out, row, col, result);
         }
 
         // The next step: input chunk, then tap, then output chunk, then pixel.
-        if (ic < IC - 1) { ic++; continue; }
-        ic = 0;
+        if (input_group < G_IN - 1) { input_group++; continue; }
+        input_group = 0;
         if (tap < TAPS - 1) { tap++; continue; }
         tap = 0;
-        if (oc < OC - 1) { oc++; continue; }
-        oc = 0;
-        if (col < W - 1) { col++; continue; }
+        if (output_group < G_OUT - 1) { output_group++; continue; }
+        output_group = 0;
+        if (col < MAP_WIDTH - 1) { col++; continue; }
         col = 0;
         row++;
     }
@@ -202,26 +202,26 @@ void conv_body(SRC_A& a, SRC_B& b, SINK& out) {
 // The usual conv, one input (passed as b too, never read there): from a map or (1x1)
 // a stream, to a map or a stream.
 #define SIMPLE_CONV_TEMPLATE                                                                         \
-    template<int H, int W, int IN, int OUT, int K, int UI, int UO, int ACT, int ACT_MAX,              \
-             int BIAS_SHIFT, int SHIFT, bool UPSAMPLED,                                               \
-             const int8_t (&WEIGHT)[OUT][IN][K][K], const int8_t (&BIAS)[OUT], typename TI, typename TO>
+    template<int MAP_HEIGHT, int MAP_WIDTH, int IN_CHANNELS, int OUT_CHANNELS, int KERNEL_SIZE, int CHP_IN, int CHP_OUT, int ACT, int ACT_MAX,              \
+             int BIAS_SHIFT, int ROUND_BITS, bool UPSAMPLED,                                               \
+             const int8_t (&WEIGHT)[OUT_CHANNELS][IN_CHANNELS][KERNEL_SIZE][KERNEL_SIZE], const int8_t (&BIAS)[OUT_CHANNELS], typename TI, typename TO>
 #define SIMPLE_CONV_BODY                                                                             \
-    conv_body<H, W, IN, 0, OUT, K, UI, UO, ACT, ACT_MAX, BIAS_SHIFT, SHIFT, UPSAMPLED, WEIGHT, BIAS,  \
-              TI, TO, word<TI, IN>, word<TI, IN> >(in, in, out)
-#define SIMPLE_IN_MAP const word<TI, IN> in[UPSAMPLED ? H / 2 : H][UPSAMPLED ? W / 2 : W]
+    conv_body<MAP_HEIGHT, MAP_WIDTH, IN_CHANNELS, 0, OUT_CHANNELS, KERNEL_SIZE, CHP_IN, CHP_OUT, ACT, ACT_MAX, BIAS_SHIFT, ROUND_BITS, UPSAMPLED, WEIGHT, BIAS,  \
+              TI, TO, word<TI, IN_CHANNELS>, word<TI, IN_CHANNELS> >(in, in, out)
+#define SIMPLE_IN_MAP const word<TI, IN_CHANNELS> in[UPSAMPLED ? MAP_HEIGHT / 2 : MAP_HEIGHT][UPSAMPLED ? MAP_WIDTH / 2 : MAP_WIDTH]
 
 SIMPLE_CONV_TEMPLATE
-void conv(SIMPLE_IN_MAP, word<TO, OUT> out[H][W]) { SIMPLE_CONV_BODY; }
+void conv(SIMPLE_IN_MAP, word<TO, OUT_CHANNELS> out[MAP_HEIGHT][MAP_WIDTH]) { SIMPLE_CONV_BODY; }
 SIMPLE_CONV_TEMPLATE
-void conv(SIMPLE_IN_MAP, hls::stream<word<TO, OUT> >& out) { SIMPLE_CONV_BODY; }
+void conv(SIMPLE_IN_MAP, hls::stream<word<TO, OUT_CHANNELS> >& out) { SIMPLE_CONV_BODY; }
 SIMPLE_CONV_TEMPLATE
-void conv(hls::stream<word<TI, IN> >& in, word<TO, OUT> out[H][W]) {
-    static_assert(K == 1 && !UPSAMPLED, "a 3x3 or upsampled conv reads a map");
+void conv(hls::stream<word<TI, IN_CHANNELS> >& in, word<TO, OUT_CHANNELS> out[MAP_HEIGHT][MAP_WIDTH]) {
+    static_assert(KERNEL_SIZE == 1 && !UPSAMPLED, "a 3x3 or upsampled conv reads a map");
     SIMPLE_CONV_BODY;
 }
 SIMPLE_CONV_TEMPLATE
-void conv(hls::stream<word<TI, IN> >& in, hls::stream<word<TO, OUT> >& out) {
-    static_assert(K == 1 && !UPSAMPLED, "a 3x3 or upsampled conv reads a map");
+void conv(hls::stream<word<TI, IN_CHANNELS> >& in, hls::stream<word<TO, OUT_CHANNELS> >& out) {
+    static_assert(KERNEL_SIZE == 1 && !UPSAMPLED, "a 3x3 or upsampled conv reads a map");
     SIMPLE_CONV_BODY;
 }
 #undef SIMPLE_CONV_TEMPLATE
@@ -229,27 +229,27 @@ void conv(hls::stream<word<TI, IN> >& in, hls::stream<word<TO, OUT> >& out) {
 #undef SIMPLE_IN_MAP
 
 // The conv after a concat: a's channels, then b's.
-template<int H, int W, int IN_A, int IN_B, int OUT, int K, int UI, int UO, int ACT, int ACT_MAX,
-         int BIAS_SHIFT, int SHIFT, bool UPSAMPLED,
-         const int8_t (&WEIGHT)[OUT][IN_A + IN_B][K][K], const int8_t (&BIAS)[OUT], typename TI, typename TO>
-void conv_concat(const word<TI, IN_A> a[UPSAMPLED ? H / 2 : H][UPSAMPLED ? W / 2 : W],
-                 const word<TI, IN_B> b[UPSAMPLED ? H / 2 : H][UPSAMPLED ? W / 2 : W], word<TO, OUT> out[H][W]) {
-    conv_body<H, W, IN_A, IN_B, OUT, K, UI, UO, ACT, ACT_MAX, BIAS_SHIFT, SHIFT, UPSAMPLED, WEIGHT, BIAS,
+template<int MAP_HEIGHT, int MAP_WIDTH, int IN_A, int IN_B, int OUT_CHANNELS, int KERNEL_SIZE, int CHP_IN, int CHP_OUT, int ACT, int ACT_MAX,
+         int BIAS_SHIFT, int ROUND_BITS, bool UPSAMPLED,
+         const int8_t (&WEIGHT)[OUT_CHANNELS][IN_A + IN_B][KERNEL_SIZE][KERNEL_SIZE], const int8_t (&BIAS)[OUT_CHANNELS], typename TI, typename TO>
+void conv_concat(const word<TI, IN_A> a[UPSAMPLED ? MAP_HEIGHT / 2 : MAP_HEIGHT][UPSAMPLED ? MAP_WIDTH / 2 : MAP_WIDTH],
+                 const word<TI, IN_B> b[UPSAMPLED ? MAP_HEIGHT / 2 : MAP_HEIGHT][UPSAMPLED ? MAP_WIDTH / 2 : MAP_WIDTH], word<TO, OUT_CHANNELS> out[MAP_HEIGHT][MAP_WIDTH]) {
+    conv_body<MAP_HEIGHT, MAP_WIDTH, IN_A, IN_B, OUT_CHANNELS, KERNEL_SIZE, CHP_IN, CHP_OUT, ACT, ACT_MAX, BIAS_SHIFT, ROUND_BITS, UPSAMPLED, WEIGHT, BIAS,
               TI, TO, word<TI, IN_A>, word<TI, IN_B> >(a, b, out);
 }
 
 // 2 x 2 max pooling, stride 2, a pixel a cycle in raster order: the maxima of an even row's
 // pairs wait in a half row for the odd row's.
-template<int H, int W, int C, typename T>
-void maxpool2(hls::stream<word<T, C> >& in, word<T, C> out[H / 2][W / 2]) {
-    word<T, C> half[W / 2];
-    // Written on even rows, read on odd ones: W steps apart.
+template<int MAP_HEIGHT, int MAP_WIDTH, int C, typename T>
+void maxpool2(hls::stream<word<T, C> >& in, word<T, C> out[MAP_HEIGHT / 2][MAP_WIDTH / 2]) {
+    word<T, C> half[MAP_WIDTH / 2];
+    // Written on even rows, read on odd ones: MAP_WIDTH steps apart.
     #pragma HLS DEPENDENCE variable=half type=inter false
     T pair[C];   // the larger of this pair so far
     #pragma HLS ARRAY_PARTITION variable=pair type=complete
-    pool: for (int s = 0; s < H * W; s++) {
+    pool: for (int s = 0; s < MAP_HEIGHT * MAP_WIDTH; s++) {
         #pragma HLS PIPELINE II=1
-        const int row = s / W, col = s % W;
+        const int row = s / MAP_WIDTH, col = s % MAP_WIDTH;
         const word<T, C> v = in.read();
         const word<T, C> above = half[col / 2];
         word<T, C> pairs, largest;
@@ -268,228 +268,221 @@ void maxpool2(hls::stream<word<T, C> >& in, word<T, C> out[H / 2][W / 2]) {
 }
 
 // One stream to two: a map for the skip connection, a stream for the next layer.
-template<int H, int W, int C, typename T>
-void duplicate(hls::stream<word<T, C> >& in, word<T, C> first[H][W], hls::stream<word<T, C> >& second) {
-    copy: for (int s = 0; s < H * W; s++) {
+template<int MAP_HEIGHT, int MAP_WIDTH, int C, typename T>
+void duplicate(hls::stream<word<T, C> >& in, word<T, C> first[MAP_HEIGHT][MAP_WIDTH], hls::stream<word<T, C> >& second) {
+    copy: for (int s = 0; s < MAP_HEIGHT * MAP_WIDTH; s++) {
         #pragma HLS PIPELINE II=1
         const word<T, C> v = in.read();
-        first[s / W][s % W] = v;
+        first[s / MAP_WIDTH][s % MAP_WIDTH] = v;
         second.write(v);
     }
 }
 
-// Conv1d, no padding, on a pixel word: L positions x IN channels in (element l * IN + i),
-// LO positions x OUT channels out, N pixels. One pipelined loop over pixel, position chunk,
-// output chunk and input chunk: UP positions x UO outputs x UI inputs x all K taps a step,
-// (LO/UP)*(OUT/UO)*(IN/UI) steps a pixel.
+// Conv1d, no padding, on a pixel word: N_INPOS positions x IN_CHANNELS channels in (element l * IN_CHANNELS + i),
+// N_OUTPOS positions x OUT_CHANNELS channels out, N_PIXELS pixels. One pipelined loop over pixel, position chunk,
+// output chunk and input chunk: N_PPOS positions x CHP_OUT outputs x CHP_IN inputs x all KERNEL_SIZE taps a step,
+// (N_OUTPOS/N_PPOS)*(OUT_CHANNELS/CHP_OUT)*(IN_CHANNELS/CHP_IN) steps a pixel.
 //
-// The weights' two layouts: a conv's [OUT][IN][K]; the dense layer's [OUT][IN*K], its input
-// flattened channel by channel (torch's flatten of [IN][K]).
-template<int IN, int O, int I, int K>
-int8_t weight_tap(const int8_t (&w)[O][I][K], int o, int i, int k) {
-    return w[o][i][k];
+// The weights' two layouts: a conv's [OUT_CHANNELS][IN_CHANNELS][KERNEL_SIZE]; the dense layer's [OUT_CHANNELS][IN_CHANNELS*KERNEL_SIZE], its input
+// flattened channel by channel (torch's flatten of [IN_CHANNELS][KERNEL_SIZE]).
+template<int IN_CHANNELS, int O, int I, int KERNEL_SIZE>
+int8_t weight_tap(const int8_t (&weights)[O][I][KERNEL_SIZE], int o, int i, int k) {
+    return weights[o][i][k];
 }
-template<int IN, int O, int F>
-int8_t weight_tap(const int8_t (&w)[O][F], int o, int i, int k) {
-    return w[o][i * (F / IN) + k];
+template<int IN_CHANNELS, int O, int F>
+int8_t weight_tap(const int8_t (&weights)[O][F], int o, int i, int k) {
+    return weights[o][i * (F / IN_CHANNELS) + k];
 }
 
-template<int N, int L, int IN, int OUT, int K, int LO, int UP, int UI, int UO, int ACT, int ACT_MAX,
-         int BIAS_SHIFT, int SHIFT, typename WT, const WT& WEIGHT, const int8_t (&BIAS)[OUT],
-         typename TI, typename TO>
-void conv1d_body(hls::stream<word<TI, L * IN> >& in, hls::stream<word<TO, LO * OUT> >& out) {
+// POOL: the outputs max-pooled by 2 along the positions (an odd last one dropped) before
+// they go out. A pixel word may be at most 4096 bits in HLS, and conv1's and conv2's whole
+// outputs are wider (5040 and 4512 bits); pooled they are half.
+template<int N_PIXELS, int N_INPOS, int IN_CHANNELS, int OUT_CHANNELS, int KERNEL_SIZE, int N_OUTPOS, int N_PPOS, int CHP_IN, int CHP_OUT, int ACT, int ACT_MAX,
+         int BIAS_SHIFT, int ROUND_BITS, typename WT, const WT& WEIGHT, const int8_t (&BIAS)[OUT_CHANNELS],
+         typename TI, typename TO, bool POOL>
+void conv1d_body(hls::stream<word<TI, N_INPOS * IN_CHANNELS> >& in, hls::stream<word<TO, (POOL ? N_OUTPOS / 2 : N_OUTPOS) * OUT_CHANNELS> >& out) {
     #pragma HLS INLINE
-    constexpr int PC = LO / UP, OC = OUT / UO, IC = IN / UI, SPAN = UP + K - 1;
-    static_assert(LO % UP == 0 && OUT % UO == 0 && IN % UI == 0, "UP, UO, UI must divide LO, OUT, IN");
-    static_assert(LO + K - 1 <= L, "the outputs need inputs past the end");
+    constexpr int N_WINDOWS = N_OUTPOS / N_PPOS, G_OUT = OUT_CHANNELS / CHP_OUT, G_IN = IN_CHANNELS / CHP_IN, WINDOW_LENGTH = N_PPOS + KERNEL_SIZE - 1;
+    static_assert(N_OUTPOS % N_PPOS == 0 && OUT_CHANNELS % CHP_OUT == 0 && IN_CHANNELS % CHP_IN == 0, "N_PPOS, CHP_OUT, CHP_IN must divide N_OUTPOS, OUT_CHANNELS, IN_CHANNELS");
+    static_assert(N_OUTPOS + KERNEL_SIZE - 1 <= N_INPOS, "the outputs need inputs past the end");
 
     // The weights in the order the steps use them, the biases at the sums' fraction bits;
     // loaded on the first block only.
-    static int8_t w[OC * IC][UO][UI][K];
-    #pragma HLS ARRAY_PARTITION variable=w type=complete dim=2
-    #pragma HLS ARRAY_PARTITION variable=w type=complete dim=3
-    #pragma HLS ARRAY_PARTITION variable=w type=complete dim=4
-    static int32_t bias[OC][UO];
+    static int8_t weights[G_OUT * G_IN][CHP_OUT][CHP_IN][KERNEL_SIZE];
+    #pragma HLS ARRAY_PARTITION variable=weights type=complete dim=2
+    #pragma HLS ARRAY_PARTITION variable=weights type=complete dim=3
+    #pragma HLS ARRAY_PARTITION variable=weights type=complete dim=4
+    static int32_t bias[G_OUT][CHP_OUT];
     #pragma HLS ARRAY_PARTITION variable=bias type=complete dim=2
     static bool loaded = false;
     if (!loaded) {
-        load: for (int o = 0; o < OUT; o++) {
-            for (int i = 0; i < IN; i++)
-                for (int k = 0; k < K; k++) {
+        load: for (int o = 0; o < OUT_CHANNELS; o++) {
+            for (int i = 0; i < IN_CHANNELS; i++)
+                for (int k = 0; k < KERNEL_SIZE; k++) {
                     #pragma HLS PIPELINE II=1
-                    w[(o / UO) * IC + i / UI][o % UO][i % UI][k] = weight_tap<IN>(WEIGHT, o, i, k);
+                    weights[(o / CHP_OUT) * G_IN + i / CHP_IN][o % CHP_OUT][i % CHP_IN][k] = weight_tap<IN_CHANNELS>(WEIGHT, o, i, k);
                 }
-            bias[o / UO][o % UO] = (int32_t)BIAS[o] * ((int32_t)1 << BIAS_SHIFT);
+            bias[o / CHP_OUT][o % CHP_OUT] = (int32_t)BIAS[o] * ((int32_t)1 << BIAS_SHIFT);
         }
         loaded = true;
     }
 
-    word<TI, L * IN> x = word<TI, L * IN>();   // the pixel, held for its steps
-    int32_t acc[UP][UO];
-    #pragma HLS ARRAY_PARTITION variable=acc type=complete
-    TO res[LO * OUT];                          // its outputs, a register each
-    #pragma HLS ARRAY_PARTITION variable=res type=complete
-    int pc = 0, oc = 0, ic = 0;
-    steps: for (int s = 0; s < N * PC * OC * IC; s++) {
+    word<TI, N_INPOS * IN_CHANNELS> pixel = word<TI, N_INPOS * IN_CHANNELS>();   // the pixel, held for its steps
+    int32_t iterating_sum[N_PPOS][CHP_OUT];
+    #pragma HLS ARRAY_PARTITION variable=iterating_sum type=complete
+    TO outputs[N_OUTPOS * OUT_CHANNELS];                          // its outputs, a register each
+    #pragma HLS ARRAY_PARTITION variable=outputs type=complete
+    int window = 0, output_group = 0, input_group = 0;
+    steps: for (int step = 0; step < N_PIXELS * N_WINDOWS * G_OUT * G_IN; step++) {
         #pragma HLS PIPELINE II=1
-        if (pc == 0 && oc == 0 && ic == 0) x = in.read();
+        if (window == 0 && output_group == 0 && input_group == 0) pixel = in.read();
 
-        // This step's SPAN positions from pc * UP, UI channels from ic * UI: each chunk at a
+        // This step's WINDOW_LENGTH positions from window * N_PPOS, CHP_IN channels from input_group * CHP_IN: each chunk at a
         // fixed place in the word, the run-time choice which of them.
-        TI v[SPAN][UI];
-        #pragma HLS ARRAY_PARTITION variable=v type=complete
-        for (int q = 0; q < SPAN; q++) {
+        TI taps[WINDOW_LENGTH][CHP_IN];
+        #pragma HLS ARRAY_PARTITION variable=taps type=complete
+        for (int pos = 0; pos < WINDOW_LENGTH; pos++) {
             #pragma HLS UNROLL
-            for (int i = 0; i < UI; i++) {
+            for (int i = 0; i < CHP_IN; i++) {
                 #pragma HLS UNROLL
-                TI chunk[PC][IC];
-                #pragma HLS ARRAY_PARTITION variable=chunk type=complete
-                for (int g = 0; g < PC; g++) {
+                TI group_values[N_WINDOWS][G_IN];
+                #pragma HLS ARRAY_PARTITION variable=group_values type=complete
+                for (int window_idx = 0; window_idx < N_WINDOWS; window_idx++) {
                     #pragma HLS UNROLL
-                    for (int h = 0; h < IC; h++) {
+                    for (int group = 0; group < G_IN; group++) {
                         #pragma HLS UNROLL
-                        chunk[g][h] = x[(g * UP + q) * IN + h * UI + i];
+                        group_values[window_idx][group] = pixel[(window_idx * N_PPOS + pos) * IN_CHANNELS + group * CHP_IN + i];
                     }
                 }
-                v[q][i] = chunk[pc][ic];
+                taps[pos][i] = group_values[window][input_group];
             }
         }
 
-        const int step = oc * IC + ic;
-        const bool first = ic == 0, last = ic == IC - 1;
-        for (int p = 0; p < UP; p++) {
+        const int weight_index = output_group * G_IN + input_group;
+        const bool first = input_group == 0, last = input_group == G_IN - 1;
+        for (int p = 0; p < N_PPOS; p++) {
             #pragma HLS UNROLL
-            for (int j = 0; j < UO; j++) {
+            for (int j = 0; j < CHP_OUT; j++) {
                 #pragma HLS UNROLL
-                int32_t sum = first ? bias[oc][j] : acc[p][j];
-                for (int i = 0; i < UI; i++) {
+                int32_t sum = first ? bias[output_group][j] : iterating_sum[p][j];
+                for (int i = 0; i < CHP_IN; i++) {
                     #pragma HLS UNROLL
-                    for (int k = 0; k < K; k++) {
+                    for (int k = 0; k < KERNEL_SIZE; k++) {
                         #pragma HLS UNROLL
-                        sum += (int32_t)v[p + k][i] * (int32_t)w[step][j][i][k];
+                        sum += (int32_t)taps[p + k][i] * (int32_t)weights[weight_index][j][i][k];
                     }
                 }
-                acc[p][j] = sum;
-                const TO done = (TO)finish<ACT, ACT_MAX, SHIFT>(sum);
-                for (int g = 0; g < PC; g++) {
+                iterating_sum[p][j] = sum;
+                const TO done = (TO)finish<ACT, ACT_MAX, ROUND_BITS>(sum);
+                for (int window_idx = 0; window_idx < N_WINDOWS; window_idx++) {
                     #pragma HLS UNROLL
-                    for (int h = 0; h < OC; h++) {
+                    for (int group = 0; group < G_OUT; group++) {
                         #pragma HLS UNROLL
-                        if (last && pc == g && oc == h) res[(g * UP + p) * OUT + h * UO + j] = done;
+                        if (last && window == window_idx && output_group == group) outputs[(window_idx * N_PPOS + p) * OUT_CHANNELS + group * CHP_OUT + j] = done;
                     }
                 }
             }
         }
-        if (last && oc == OC - 1 && pc == PC - 1) {
-            word<TO, LO * OUT> result;
-            for (int e = 0; e < LO * OUT; e++) {
+        if (last && output_group == G_OUT - 1 && window == N_WINDOWS - 1) {
+            constexpr int LP = POOL ? N_OUTPOS / 2 : N_OUTPOS;
+            word<TO, LP * OUT_CHANNELS> result;
+            for (int l = 0; l < LP; l++) {
                 #pragma HLS UNROLL
-                result[e] = res[e];
+                for (int c = 0; c < OUT_CHANNELS; c++) {
+                    #pragma HLS UNROLL
+                    if (POOL) {
+                        const TO a = outputs[2 * l * OUT_CHANNELS + c], b = outputs[(2 * l + 1) * OUT_CHANNELS + c];
+                        result[l * OUT_CHANNELS + c] = a > b ? a : b;
+                    } else {
+                        result[l * OUT_CHANNELS + c] = outputs[l * OUT_CHANNELS + c];
+                    }
+                }
             }
             out.write(result);
         }
 
         // The next step: input chunk, then output chunk, then position chunk, then pixel.
-        if (ic < IC - 1) { ic++; continue; }
-        ic = 0;
-        if (oc < OC - 1) { oc++; continue; }
-        oc = 0;
-        pc = pc < PC - 1 ? pc + 1 : 0;
+        if (input_group < G_IN - 1) { input_group++; continue; }
+        input_group = 0;
+        if (output_group < G_OUT - 1) { output_group++; continue; }
+        output_group = 0;
+        window = window < N_WINDOWS - 1 ? window + 1 : 0;
     }
 }
 
-// Conv1d (no padding) on N pixel words, L positions x IN channels to L-K+1 x OUT.
-template<int N, int L, int IN, int OUT, int K, int UP, int UI, int UO, int ACT, int ACT_MAX, int BIAS_SHIFT, int SHIFT,
-         const int8_t (&WEIGHT)[OUT][IN][K], const int8_t (&BIAS)[OUT], typename TI, typename TO>
-void conv1d(hls::stream<word<TI, L * IN> >& in, hls::stream<word<TO, (L - K + 1) * OUT> >& out) {
-    conv1d_body<N, L, IN, OUT, K, L - K + 1, UP, UI, UO, ACT, ACT_MAX, BIAS_SHIFT, SHIFT,
-                int8_t[OUT][IN][K], WEIGHT, BIAS, TI, TO>(in, out);
+// Conv1d (no padding) and max pooling by 2 on N_PIXELS pixel words: N_INPOS positions x IN_CHANNELS channels to
+// N_INPOS-KERNEL_SIZE+1 x OUT_CHANNELS, then (N_INPOS-KERNEL_SIZE+1)/2 x OUT_CHANNELS.
+template<int N_PIXELS, int N_INPOS, int IN_CHANNELS, int OUT_CHANNELS, int KERNEL_SIZE, int N_PPOS, int CHP_IN, int CHP_OUT, int ACT, int ACT_MAX, int BIAS_SHIFT, int ROUND_BITS,
+         const int8_t (&WEIGHT)[OUT_CHANNELS][IN_CHANNELS][KERNEL_SIZE], const int8_t (&BIAS)[OUT_CHANNELS], typename TI, typename TO>
+void conv1d_pool(hls::stream<word<TI, N_INPOS * IN_CHANNELS> >& in, hls::stream<word<TO, ((N_INPOS - KERNEL_SIZE + 1) / 2) * OUT_CHANNELS> >& out) {
+    conv1d_body<N_PIXELS, N_INPOS, IN_CHANNELS, OUT_CHANNELS, KERNEL_SIZE, N_INPOS - KERNEL_SIZE + 1, N_PPOS, CHP_IN, CHP_OUT, ACT, ACT_MAX, BIAS_SHIFT, ROUND_BITS,
+                int8_t[OUT_CHANNELS][IN_CHANNELS][KERNEL_SIZE], WEIGHT, BIAS, TI, TO, true>(in, out);
 }
 
-// Flatten (channel by channel) and a dense layer, on N pixel words of L positions x IN
-// channels: a conv1d whose K taps are all L positions. The scores, no activation.
-template<int N, int L, int IN, int OUT, int UI, int UO, int BIAS_SHIFT, int SHIFT,
-         const int8_t (&WEIGHT)[OUT][L * IN], const int8_t (&BIAS)[OUT], typename TI>
-void dense(hls::stream<word<TI, L * IN> >& in, hls::stream<word<int32_t, OUT> >& out) {
-    conv1d_body<N, L, IN, OUT, L, 1, 1, UI, UO, NONE, 0, BIAS_SHIFT, SHIFT,
-                int8_t[OUT][L * IN], WEIGHT, BIAS, TI, int32_t>(in, out);
-}
-
-// Max pooling by 2 along a pixel word's L positions of C channels (an odd last one
-// dropped), N pixels, one a cycle.
-template<int N, int L, int C, typename T>
-void maxpool1d(hls::stream<word<T, L * C> >& in, hls::stream<word<T, (L / 2) * C> >& out) {
-    pool: for (int n = 0; n < N; n++) {
-        #pragma HLS PIPELINE II=1
-        const word<T, L * C> x = in.read();
-        word<T, (L / 2) * C> y;
-        for (int l = 0; l < L / 2; l++) {
-            #pragma HLS UNROLL
-            for (int c = 0; c < C; c++) {
-                #pragma HLS UNROLL
-                const T a = x[2 * l * C + c], b = x[(2 * l + 1) * C + c];
-                y[l * C + c] = a > b ? a : b;
-            }
-        }
-        out.write(y);
-    }
+// Flatten (channel by channel) and a dense layer, on N_PIXELS pixel words of N_INPOS positions x IN_CHANNELS
+// channels: a conv1d whose KERNEL_SIZE taps are all N_INPOS positions. The scores, no activation.
+template<int N_PIXELS, int N_INPOS, int IN_CHANNELS, int OUT_CHANNELS, int CHP_IN, int CHP_OUT, int BIAS_SHIFT, int ROUND_BITS,
+         const int8_t (&WEIGHT)[OUT_CHANNELS][N_INPOS * IN_CHANNELS], const int8_t (&BIAS)[OUT_CHANNELS], typename TI>
+void dense(hls::stream<word<TI, N_INPOS * IN_CHANNELS> >& in, hls::stream<word<int32_t, OUT_CHANNELS> >& out) {
+    conv1d_body<N_PIXELS, N_INPOS, IN_CHANNELS, OUT_CHANNELS, N_INPOS, 1, 1, CHP_IN, CHP_OUT, NONE, 0, BIAS_SHIFT, ROUND_BITS,
+                int8_t[OUT_CHANNELS][N_INPOS * IN_CHANNELS], WEIGHT, BIAS, TI, int32_t, false>(in, out);
 }
 
 // One level of a 1D wavelet transform along each pixel's BANDS bands (golden::dwt1d_concat):
 // [x * 2^FRAC, low, high], S = (BANDS + TAPS - 1) / 2 of each, the bands padded with zeros
-// at both ends, stride 2. UM low and high outputs a step, S / UM steps a pixel. The filters
-// are constants, so their multiplies are shifts and adds. N pixels.
-template<int N, int BANDS, int TAPS, int UM, int FRAC, const int8_t (&LOW)[1][1][TAPS],
+// at both ends, stride 2. CHP_OUT low and high outputs a step, S / CHP_OUT steps a pixel. The filters
+// are constants, so their multiplies are shifts and adds. N_PIXELS pixels.
+template<int N_PIXELS, int BANDS, int TAPS, int CHP_OUT, int FRAC, const int8_t (&LOW)[1][1][TAPS],
          const int8_t (&HIGH)[1][1][TAPS], typename TI, typename TO>
 void dwt(hls::stream<word<TI, BANDS> >& in, hls::stream<word<TO, BANDS + 2 * ((BANDS + TAPS - 1) / 2)> >& out) {
     constexpr int S = (BANDS + TAPS - 1) / 2, PAD = (2 * (S - 1) - BANDS + TAPS) / 2;
-    constexpr int MC = S / UM, SPAN = 2 * UM + TAPS - 2;
-    static_assert(S % UM == 0, "UM must divide the outputs");
-    word<TI, BANDS> x = word<TI, BANDS>();
+    constexpr int N_STEPS = S / CHP_OUT, WINDOW_LENGTH = 2 * CHP_OUT + TAPS - 2;
+    static_assert(S % CHP_OUT == 0, "CHP_OUT must divide the outputs");
+    word<TI, BANDS> pixel = word<TI, BANDS>();
     TO low[S], high[S];
     #pragma HLS ARRAY_PARTITION variable=low type=complete
     #pragma HLS ARRAY_PARTITION variable=high type=complete
-    int mc = 0;
-    steps: for (int s = 0; s < N * MC; s++) {
+    int step_in_pixel = 0;
+    steps: for (int step = 0; step < N_PIXELS * N_STEPS; step++) {
         #pragma HLS PIPELINE II=1
-        if (mc == 0) x = in.read();
+        if (step_in_pixel == 0) pixel = in.read();
 
-        // This step's SPAN bands from 2 * UM * mc - PAD (zero outside), each chunk at a
+        // This step's WINDOW_LENGTH bands from 2 * CHP_OUT * step_in_pixel - PAD (zero outside), each chunk at a
         // fixed place, the run-time choice which of them.
-        int32_t v[SPAN];
-        #pragma HLS ARRAY_PARTITION variable=v type=complete
-        for (int q = 0; q < SPAN; q++) {
+        int32_t taps[WINDOW_LENGTH];
+        #pragma HLS ARRAY_PARTITION variable=taps type=complete
+        for (int pos = 0; pos < WINDOW_LENGTH; pos++) {
             #pragma HLS UNROLL
-            int32_t chunk[MC];
-            #pragma HLS ARRAY_PARTITION variable=chunk type=complete
-            for (int g = 0; g < MC; g++) {
+            int32_t group_values[N_STEPS];
+            #pragma HLS ARRAY_PARTITION variable=group_values type=complete
+            for (int group = 0; group < N_STEPS; group++) {
                 #pragma HLS UNROLL
-                const int band = 2 * UM * g + q - PAD;
-                chunk[g] = band >= 0 && band < BANDS ? (int32_t)x[band >= 0 && band < BANDS ? band : 0] : 0;
+                const int band = 2 * CHP_OUT * group + pos - PAD;
+                group_values[group] = band >= 0 && band < BANDS ? (int32_t)pixel[band >= 0 && band < BANDS ? band : 0] : 0;
             }
-            v[q] = chunk[mc];
+            taps[pos] = group_values[step_in_pixel];
         }
-        for (int u = 0; u < UM; u++) {
+        for (int u = 0; u < CHP_OUT; u++) {
             #pragma HLS UNROLL
             int32_t lo = 0, hi = 0;
             for (int k = 0; k < TAPS; k++) {
                 #pragma HLS UNROLL
-                lo += v[2 * u + k] * LOW[0][0][k];
-                hi += v[2 * u + k] * HIGH[0][0][k];
+                lo += taps[2 * u + k] * LOW[0][0][k];
+                hi += taps[2 * u + k] * HIGH[0][0][k];
             }
-            for (int g = 0; g < MC; g++) {
+            for (int group = 0; group < N_STEPS; group++) {
                 #pragma HLS UNROLL
-                if (mc == g) {
-                    low[g * UM + u] = (TO)lo;
-                    high[g * UM + u] = (TO)hi;
+                if (step_in_pixel == group) {
+                    low[group * CHP_OUT + u] = (TO)lo;
+                    high[group * CHP_OUT + u] = (TO)hi;
                 }
             }
         }
-        if (mc == MC - 1) {
+        if (step_in_pixel == N_STEPS - 1) {
             word<TO, BANDS + 2 * S> y;
             for (int c = 0; c < BANDS; c++) {
                 #pragma HLS UNROLL
-                y[c] = (TO)((int32_t)x[c] * (1 << FRAC));
+                y[c] = (TO)((int32_t)pixel[c] * (1 << FRAC));
             }
             for (int m = 0; m < S; m++) {
                 #pragma HLS UNROLL
@@ -498,12 +491,12 @@ void dwt(hls::stream<word<TI, BANDS> >& in, hls::stream<word<TO, BANDS + 2 * ((B
             }
             out.write(y);
         }
-        mc = mc < MC - 1 ? mc + 1 : 0;
+        step_in_pixel = step_in_pixel < N_STEPS - 1 ? step_in_pixel + 1 : 0;
     }
 }
 
 // INSIDE consecutive pixels of the raw cube from DDR in one burst, z-scored into the
-// line's pixels 0 .. INSIDE - 1; the rest of the line's N repeat the last of them. Words
+// line's pixels 0 .. INSIDE - 1; the rest of the line's N_PIXELS repeat the last of them. Words
 // before FIRST_WORD are dropped; kept band k is (dn * A[k] + B[k]) >> FRAC, saturated to
 // +-IN_MAX. B_T: B's type, int32 or int64. LINE: a map row (a pointer) or a stream.
 template<typename W>
@@ -517,17 +510,17 @@ void store(hls::stream<W>& line, int, const W& v) {
     line.write(v);
 }
 
-template<int N, int BANDS, int WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
-         const int32_t (&A)[(WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(WORDS_PER_PIXEL - FIRST_WORD) * 8],
+template<int N_PIXELS, int BANDS, int N_WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
+         const int32_t (&A)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8],
          typename T, typename LINE>
 void read_line(const cube_word_t* from, int inside, LINE& line) {
     #pragma HLS INLINE
-    constexpr int KEPT_WORDS = WORDS_PER_PIXEL - FIRST_WORD;
+    constexpr int KEPT_WORDS = N_WORDS_PER_PIXEL - FIRST_WORD;
     T band_value[BANDS];   // the pixel's z-scores, a register each
     #pragma HLS ARRAY_PARTITION variable=band_value type=complete
     word<T, BANDS> pixel = word<T, BANDS>();
-    int w = 0, col = 0;
-    take: for (int k = 0; k < inside * WORDS_PER_PIXEL; k++) {
+    int word_in_pixel = 0, col = 0;
+    take: for (int k = 0; k < inside * N_WORDS_PER_PIXEL; k++) {
         #pragma HLS PIPELINE II=1
         const cube_word_t raw = from[k];
         for (int b = 0; b < 8; b++) {
@@ -536,33 +529,33 @@ void read_line(const cube_word_t* from, int inside, LINE& line) {
             for (int kw = 0; kw < KEPT_WORDS; kw++) {
                 #pragma HLS UNROLL
                 const int band = kw * 8 + b;
-                if (band < BANDS && w == FIRST_WORD + kw) {
+                if (band < BANDS && word_in_pixel == FIRST_WORD + kw) {
                     const int64_t z = ((int64_t)raw[b] * A[band] + B[band]) >> FRAC;
                     band_value[band < BANDS ? band : 0] = (T)(z > IN_MAX ? IN_MAX : z < -IN_MAX ? -IN_MAX : z);
                 }
             }
         }
-        if (w == WORDS_PER_PIXEL - 1) {
+        if (word_in_pixel == N_WORDS_PER_PIXEL - 1) {
             for (int c = 0; c < BANDS; c++) {
                 #pragma HLS UNROLL
                 pixel[c] = band_value[c];
             }
             store(line, col, pixel);
             col++;
-            w = 0;
+            word_in_pixel = 0;
         } else {
-            w++;
+            word_in_pixel++;
         }
     }
-    edge: for (int c = inside; c < N; c++) {
+    edge: for (int c = inside; c < N_PIXELS; c++) {
         #pragma HLS PIPELINE II=1
         store(line, c, pixel);
     }
 }
 
 // Each of INSIDE pixels' scores, then its class (the first highest score), to DDR in one burst.
-template<int N, int CLASSES>
-void write_line(const word<int32_t, CLASSES> line[N], score_word_t* to, int inside) {
+template<int N_PIXELS, int CLASSES>
+void write_line(const word<int32_t, CLASSES> line[N_PIXELS], score_word_t* to, int inside) {
     #pragma HLS INLINE
     put: for (int c = 0; c < inside; c++) {
         #pragma HLS PIPELINE II=1
@@ -582,11 +575,11 @@ void write_line(const word<int32_t, CLASSES> line[N], score_word_t* to, int insi
     }
 }
 
-// N pixels' scores from a stream into a line, so the write is one burst.
-template<int N, int CLASSES>
-void take_line(hls::stream<word<int32_t, CLASSES> >& from, word<int32_t, CLASSES> line[N]) {
+// N_PIXELS pixels' scores from a stream into a line, so the write is one burst.
+template<int N_PIXELS, int CLASSES>
+void take_line(hls::stream<word<int32_t, CLASSES> >& from, word<int32_t, CLASSES> line[N_PIXELS]) {
     #pragma HLS INLINE
-    take: for (int c = 0; c < N; c++) {
+    take: for (int c = 0; c < N_PIXELS; c++) {
         #pragma HLS PIPELINE II=1
         line[c] = from.read();
     }
@@ -594,86 +587,86 @@ void take_line(hls::stream<word<int32_t, CLASSES> >& from, word<int32_t, CLASSES
 
 // Where patch p (in raster order) starts in the image: its row and its left column, and how
 // many of its columns are inside.
-template<int P>
+template<int PATCH_SIZE>
 void patch_place(int p, int width, int& top, int& left, int& inside) {
     #pragma HLS INLINE
-    const int cols = (width + P - 1) / P;
-    top = (p / cols) * P;
-    left = (p % cols) * P;
-    inside = width - left < P ? width - left : P;
+    const int cols = (width + PATCH_SIZE - 1) / PATCH_SIZE;
+    top = (p / cols) * PATCH_SIZE;
+    left = (p % cols) * PATCH_SIZE;
+    inside = width - left < PATCH_SIZE ? width - left : PATCH_SIZE;
 }
 
 // Patch p of the image, z-scored, a burst a patch row, into a map or a stream. Where the
 // patch sticks out of the image, the last row and pixel are repeated (as the optimized
-// kernels' read_patch_rows_simple).
-template<int P, int BANDS, int WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
-         const int32_t (&A)[(WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(WORDS_PER_PIXEL - FIRST_WORD) * 8],
+// kernels' read_patch_rows).
+template<int PATCH_SIZE, int BANDS, int N_WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
+         const int32_t (&A)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8],
          typename T>
-void read_zscore(const cube_word_t* din, int p, int height, int width, word<T, BANDS> patch[P][P]) {
+void read_zscore(const cube_word_t* din, int p, int height, int width, word<T, BANDS> patch[PATCH_SIZE][PATCH_SIZE]) {
     int top, left, inside;
-    patch_place<P>(p, width, top, left, inside);
-    rows: for (int r = 0; r < P; r++) {
+    patch_place<PATCH_SIZE>(p, width, top, left, inside);
+    rows: for (int r = 0; r < PATCH_SIZE; r++) {
         const int y = top + r < height ? top + r : height - 1;
         word<T, BANDS>* row = patch[r];
-        read_line<P, BANDS, WORDS_PER_PIXEL, FIRST_WORD, FRAC, IN_MAX, B_T, A, B, T>(
-            din + ((int64_t)y * width + left) * WORDS_PER_PIXEL, inside, row);
+        read_line<PATCH_SIZE, BANDS, N_WORDS_PER_PIXEL, FIRST_WORD, FRAC, IN_MAX, B_T, A, B, T>(
+            din + ((int64_t)y * width + left) * N_WORDS_PER_PIXEL, inside, row);
     }
 }
-template<int P, int BANDS, int WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
-         const int32_t (&A)[(WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(WORDS_PER_PIXEL - FIRST_WORD) * 8],
+template<int PATCH_SIZE, int BANDS, int N_WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
+         const int32_t (&A)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8],
          typename T>
 void read_zscore(const cube_word_t* din, int p, int height, int width, hls::stream<word<T, BANDS> >& patch) {
     int top, left, inside;
-    patch_place<P>(p, width, top, left, inside);
-    rows: for (int r = 0; r < P; r++) {
+    patch_place<PATCH_SIZE>(p, width, top, left, inside);
+    rows: for (int r = 0; r < PATCH_SIZE; r++) {
         const int y = top + r < height ? top + r : height - 1;
-        read_line<P, BANDS, WORDS_PER_PIXEL, FIRST_WORD, FRAC, IN_MAX, B_T, A, B, T>(
-            din + ((int64_t)y * width + left) * WORDS_PER_PIXEL, inside, patch);
+        read_line<PATCH_SIZE, BANDS, N_WORDS_PER_PIXEL, FIRST_WORD, FRAC, IN_MAX, B_T, A, B, T>(
+            din + ((int64_t)y * width + left) * N_WORDS_PER_PIXEL, inside, patch);
     }
 }
 
 // Patch p's scores to DDR, the pixels inside the image only (the others are read and dropped).
-template<int P, int CLASSES>
+template<int PATCH_SIZE, int CLASSES>
 void write_scores(hls::stream<word<int32_t, CLASSES> >& scores, score_word_t* dout, int p, int height, int width) {
     int top, left, inside;
-    patch_place<P>(p, width, top, left, inside);
-    rows: for (int r = 0; r < P; r++) {
-        word<int32_t, CLASSES> line[P];
-        take_line<P, CLASSES>(scores, line);
+    patch_place<PATCH_SIZE>(p, width, top, left, inside);
+    rows: for (int r = 0; r < PATCH_SIZE; r++) {
+        word<int32_t, CLASSES> line[PATCH_SIZE];
+        take_line<PATCH_SIZE, CLASSES>(scores, line);
         if (top + r < height)
-            write_line<P, CLASSES>(line, dout + (int64_t)(top + r) * width + left, inside);
+            write_line<PATCH_SIZE, CLASSES>(line, dout + (int64_t)(top + r) * width + left, inside);
     }
 }
 
-// The 1D networks: block b of N consecutive pixels (the last one may be short), z-scored.
-template<int N, int BANDS, int WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
-         const int32_t (&A)[(WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(WORDS_PER_PIXEL - FIRST_WORD) * 8],
+// The 1D networks: block b of N_PIXELS consecutive pixels (the last one may be short), z-scored.
+template<int N_PIXELS, int BANDS, int N_WORDS_PER_PIXEL, int FIRST_WORD, int FRAC, int IN_MAX, typename B_T,
+         const int32_t (&A)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8], const B_T (&B)[(N_WORDS_PER_PIXEL - FIRST_WORD) * 8],
          typename T>
 void read_block(const cube_word_t* din, int b, int pixels, hls::stream<word<T, BANDS> >& block) {
-    const int inside = pixels - b * N < N ? pixels - b * N : N;
-    read_line<N, BANDS, WORDS_PER_PIXEL, FIRST_WORD, FRAC, IN_MAX, B_T, A, B, T>(
-        din + (int64_t)b * N * WORDS_PER_PIXEL, inside, block);
+    const int inside = pixels - b * N_PIXELS < N_PIXELS ? pixels - b * N_PIXELS : N_PIXELS;
+    read_line<N_PIXELS, BANDS, N_WORDS_PER_PIXEL, FIRST_WORD, FRAC, IN_MAX, B_T, A, B, T>(
+        din + (int64_t)b * N_PIXELS * N_WORDS_PER_PIXEL, inside, block);
 }
 
 // Block b's scores to DDR, the pixels of the image only.
-template<int N, int CLASSES>
+template<int N_PIXELS, int CLASSES>
 void write_block(hls::stream<word<int32_t, CLASSES> >& scores, score_word_t* dout, int b, int pixels) {
-    const int inside = pixels - b * N < N ? pixels - b * N : N;
-    word<int32_t, CLASSES> line[N];
-    take_line<N, CLASSES>(scores, line);
-    write_line<N, CLASSES>(line, dout + (int64_t)b * N, inside);
+    const int inside = pixels - b * N_PIXELS < N_PIXELS ? pixels - b * N_PIXELS : N_PIXELS;
+    word<int32_t, CLASSES> line[N_PIXELS];
+    take_line<N_PIXELS, CLASSES>(scores, line);
+    write_line<N_PIXELS, CLASSES>(line, dout + (int64_t)b * N_PIXELS, inside);
 }
 
-// The grid of P x P patches over the image; the last row and column may stick out.
-template<int P>
+// The grid of PATCH_SIZE x PATCH_SIZE patches over the image; the last row and column may stick out.
+template<int PATCH_SIZE>
 int patch_count(int height, int width) {
-    return ((height + P - 1) / P) * ((width + P - 1) / P);
+    return ((height + PATCH_SIZE - 1) / PATCH_SIZE) * ((width + PATCH_SIZE - 1) / PATCH_SIZE);
 }
 
-// The blocks of N pixels over the image; the last may be short.
-template<int N>
+// The blocks of N_PIXELS pixels over the image; the last may be short.
+template<int N_PIXELS>
 int block_count(int pixels) {
-    return (pixels + N - 1) / N;
+    return (pixels + N_PIXELS - 1) / N_PIXELS;
 }
 
 }  // namespace simple

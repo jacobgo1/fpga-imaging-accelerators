@@ -62,7 +62,7 @@ float golden kernel on the testbench's 2 000 random pixels, scores within 0.01. 
 pixels the fixed point keeps 99.85 / 99.85 / 99.94 % of the int8 model's classes (below).
 
 The design: `src/models/SpecPW-UNet/Small/sp_unet_small_opt/sp_unet_opt.hpp`; the DATAFLOW chain and each
-size's table of layer widths (PI x PO, DSP or LUTs): its `.cpp`. On the board, the notebook every optimized kernel shares
+size's table of layer widths (CHP_IN x CHP_OUT, DSP or LUTs): its `.cpp`. On the board, the notebook every optimized kernel shares
 (`software/pynq/classify.ipynb`), and on the ZedBoard `classify`, both checked
 against the image's labels.
 
@@ -93,8 +93,8 @@ take about half of it. To be replaced by the csynth reports' utilization.
 ## Flow of the optimized kernels
 
 ```
-DDR ─► read_patch_rows_simple x 4 (HP0-3, 128 bit, every 4th patch row, a burst a row)
-     └ pixel_buffer: z-score (int8), 4-row strip ping-pong in BRAM, raster order
+DDR ─► read_patch_rows x 4 (HP0-3, 128 bit, every 4th patch row, a burst a row)
+     └ pixel_buffer: z-score (int8), 4-row group ping-pong in BRAM, raster order
      └ convsp1 (packed, 2 multiplies per DSP) ─► convsp2 ─► convsp3
      └ double1: conv ─► conv ─► duplicate ─► max_pool, and ─► skip FIFO (UltraRAM, a patch) ──┐
      └ double2: conv ─► conv ─► max_pool (to 8 x 8) ─► upsample (to 16 x 16)                  │
@@ -103,7 +103,7 @@ DDR ─► read_patch_rows_simple x 4 (HP0-3, 128 bit, every 4th patch row, a bu
      └ double4: conv ─► conv ─► final 1x1 ─► store (HPC0, 3 scores + class)
 ```
 
-Every 3x3 conv is `conv3x3_tiled` (PI inputs x PO outputs a cycle, 9 multipliers each), with its
+Every 3x3 conv is `conv3x3_tiled` (CHP_IN inputs x CHP_OUT outputs a cycle, 9 multipliers each), with its
 ReLU and rounding inside (`activation::relu`): activations on every FIFO.
 
 The ZCU104 has 1 728 DSP48E2, 312 BRAM36, 96 URAM and 230 k LUTs.
@@ -117,7 +117,7 @@ predicted 14.5 / 43.6 / 58.2 ms) was written first; only small worked, and it wa
 
 | | How |
 |---|---|
-| 3x3 convs | `conv3x3_tiled`: 9 per pixel, PI inputs x PO outputs a cycle |
+| 3x3 convs | `conv3x3_tiled`: 9 per pixel, CHP_IN inputs x CHP_OUT outputs a cycle |
 | UpBlocks | `upsample`, then a plain 3x3 conv |
 | Map order | raster, one pixel a vector |
 | ReLU + rounding | in every conv (`activation::relu`); `duplicate` (to the skip) and `max_pool` after double1 |
@@ -129,7 +129,7 @@ predicted 14.5 / 43.6 / 58.2 ms) was written first; only small worked, and it wa
 | A conv's weights | one wide memory a layer: block RAM when > 64 steps deep, LUTRAM when shallow |
 | Preprocessing | band drop and integer z-score in `pixel_buffer`, its multipliers in LUTs |
 
-| Layer (PI x PO) | small | medium | large |
+| Layer (CHP_IN x CHP_OUT) | small | medium | large |
 |---|---|---|---|
 | convsp1 (P1) | 7 168 (16) | 14 336 (8) | 14 336 (8) |
 | double1 a / b | 9 513 (4×4) / 9 513 (4×4) | 33 824 (3×3) / 33 824 (6×3) | 67 648 (8×1) / 67 648 (16×1) |
@@ -144,7 +144,7 @@ predicted 14.5 / 43.6 / 58.2 ms) was written first; only small worked, and it wa
 | predicted, 665 patches at 214 MHz | 30.6 ms (9 839 cycles a patch) | 109 ms (34 960) | 218 ms (69 900) |
 | **measured, FPGA alone, 214 MHz** | **30.6 ms** (9 856 cycles a patch; 41 ms / 11 503 with 2-deep FIFOs) | **as predicted** | **as predicted** |
 
-A conv layer takes (H x W + W + 1) x IN/PI x OUT/PO cycles a patch, with 9 x PI x PO
+A conv layer takes (H x W + W + 1) x IN/CHP_IN x OUT/CHP_OUT cycles a patch, with 9 x CHP_IN x CHP_OUT
 multipliers. Large has every channel count a power of two, so its only table between 1 136
 and 1 604 DSPs is this one; the next faster (33 824 cycles, 120 ms) needs ~2 100.
 
@@ -159,8 +159,8 @@ and 1 604 DSPs is this one; the next faster (33 824 cycles, 120 ms) needs ~2 100
 Why these are predictions: they come from a model of the design, made before the kernel ran,
 not from a run.
 - **Cycles a patch:** every process works on one patch after another, so the slowest one sets the
-  pace, T. A conv layer takes (H x W + W + 1) x IN/PI x OUT/PO cycles a patch (its pixels plus the
-  W + 1 steps its 3x3 window trails the input, IN/PI x OUT/PO steps each, one a cycle at II = 1),
+  pace, T. A conv layer takes (H x W + W + 1) x IN/CHP_IN x OUT/CHP_OUT cycles a patch (its pixels plus the
+  W + 1 steps its 3x3 window trails the input, IN/CHP_IN x OUT/CHP_OUT steps each, one a cycle at II = 1),
   plus its loop's exit (~12-15 cycles). HLS's csynth report gives the same per process (an interval
   of 9 842 a patch for small).
 - **That the processes do not slow each other down:** checked with a cycle model of the whole chain
@@ -220,10 +220,10 @@ below), and the LUTs and flip-flops are what is short. So:
 |---|---|---|
 | DSPs | 1 184-1 452 | **195 / 200 / 184** (small / medium / large), at most 205 |
 | A conv's 3x3 window | in registers (9 x IN activations), picked by multiplexers | **in three row memories** (`conv3x3_tiled_ram`): a step reads one column of the window at one address; no window registers |
-| A conv's step | PI x PO x the whole window (9 multipliers a unit) | PI x PO x **one tap or one column** of the window (`KT` = 1 or 3): sized in units of 1-3 DSPs, not 9 |
-| ReLU and rounding | inside every conv since 2026-11-04 (before: `relu_act` / ReLU modules, 32-bit sums on the FIFOs) | **inside every conv** (`activation::relu`), rounded as each output group finishes (PO rounding units, not OUT): int16 activations on every FIFO, 7 processes fewer, the pooling only takes maxima (SHIFT 0) |
+| A conv's step | CHP_IN x CHP_OUT x the whole window (9 multipliers a unit) | CHP_IN x CHP_OUT x **one tap or one column** of the window (`TAPS_PER_STEP` = 1 or 3): sized in units of 1-3 DSPs, not 9 |
+| ReLU and rounding | inside every conv since 2026-11-04 (before: `relu_act` / ReLU modules, 32-bit sums on the FIFOs) | **inside every conv** (`activation::relu`), rounded as each output group finishes (CHP_OUT rounding units, not OUT): int16 activations on every FIFO, 7 processes fewer, the pooling only takes maxima (SHIFT 0) |
 | convsp1 | packed for the DSP48E2 (18 bits apart, groups of 8) | packed for the DSP48E1 (16 bits apart, groups of 2), the pairs in passes (`OPASS`), a pass's pairs rounded at a time |
-| convsp2 / convsp3 / final, z-score | DSPs / DSPs / LUTs, LUTs | PI inputs a step (`conv1x1`'s `PI`) on 1-4 DSPs each, z-score on DSPs (small, large) |
+| convsp2 / convsp3 / final, z-score | DSPs / DSPs / LUTs, LUTs | CHP_IN inputs a step (`conv1x1`'s `CHP_IN`) on 1-4 DSPs each, z-score on DSPs (small, large) |
 | Read ports | 4 x 128 bit | **1 x 64 bit** (30 720 cycles a patch; T is 76 000 or more) |
 | FIFOs between the processes | 16 deep, shift registers | **2 deep** (16 deep: 7 % faster, but the LUTs are not there) |
 | Skip FIFO | UltraRAM | block RAM, 2 048 deep |
@@ -236,7 +236,7 @@ Finer steps were worth it: with whole-window steps the fastest tables within 205
 step's channels out of them, on top of the rest (small's first csynth: 92.5 k flip-flops estimated). The 16-deep FIFOs were checked with the pipeline-stall model for the 7020 small
 table: 81 386 cycles a patch with 2-deep FIFOs (+7 %), 79 190 with 4, 76 202 with 16.
 
-| Layer (PI x PO x KT, cycles a patch) | small | medium | large |
+| Layer (CHP_IN x CHP_OUT x TAPS_PER_STEP, cycles a patch) | small | medium | large |
 |---|---|---|---|
 | convsp1 (P1, passes) | 73 728 (20, 12) | 172 032 (4, 6) | 229 376 (4, 8) |
 | double1 a / b | **76 176** (6x3x1) / **76 176** (6x3x1) | **228 528** (12x1x1) / **228 528** (24x1x1) | 406 272 (4x1x3) / 406 272 (8x1x3) |
@@ -249,7 +249,7 @@ table: 81 386 cycles a patch with 2-deep FIFOs (+7 %), 79 190 with 4, 76 202 wit
 | DSPs (convs + convsp1 + convsp2/3, final + z-score) | 164 + 20 + 7 + 4 = **195** | 184 + 8 + 4 + 4 = **200** | 168 + 8 + 4 + 4 = **184** |
 | Block RAM (rough: weights as ROM and copy, row memories, skip FIFO) | ~35 of 140 BRAM36 | ~75 | ~115 |
 
-A conv layer takes (H x W + W + 2) x 9/KT x IN/PI x OUT/PO cycles a patch, with KT x PI x PO
+A conv layer takes (H x W + W + 2) x 9/TAPS_PER_STEP x IN/CHP_IN x OUT/CHP_OUT cycles a patch, with TAPS_PER_STEP x CHP_IN x CHP_OUT
 multipliers (the window trails the input by a row and two pixels).
 
 ### Predicted times
@@ -297,7 +297,7 @@ made each lane's write its own cycle, 5-13x slower (intervals 1 399 385 553 / 1 
   57 % of them in the 10 convs, 7 % in convsp2's 24 LUT multipliers, 11 % in the three ReLU
   modules' 32-bit rounding. Cut (the same answers): every conv rounds only its PO lanes as each
   output group finishes and sends activations; the pooling modules then only take maxima; convsp2/3,
-  the final layer and the z-score on 1-4 DSPs (`conv1x1`'s `PI`); convsp1 rounds a pass at a time.
+  the final layer and the z-score on 1-4 DSPs (`conv1x1`'s `CHP_IN`); convsp1 rounds a pass at a time.
 - **LUTs and flip-flops**: the windows are in memory now; what is left in LUTs are the FIFOs
   between the processes (16 deep, wider on the larger models), the reader and pixel buffer, and
   each conv's adder tree and control. If one does not fit, the FIFOs can go back to 2 deep (+7 %
@@ -327,7 +327,7 @@ little accuracy: `docs/experiments/specpw_unet_8bit_activations.md`.
 | | `sp_unet_SIZE_opt` | `sp_unet_SIZE_opt_u8` |
 |---|---|---|
 | Activations | int16, 10 fraction bits in every layer | **uint8 (0 .. 255), each layer its own fraction bits**, fixed for every image |
-| 3x3 convs | `conv3x3_tiled`, one multiply per DSP: 9 x PI x PO DSPs | `conv3x3_tiled` with `PACKED`: output channels 2j and 2j + 1 share each activation, **9 x PI x PO / 2 DSPs**; a pair's 9 x PI products in groups of 4 (the last shorter), each group's sum split in two |
+| 3x3 convs | `conv3x3_tiled`, one multiply per DSP: 9 x CHP_IN x CHP_OUT DSPs | `conv3x3_tiled` with `PACKED`: output channels 2j and 2j + 1 share each activation, **9 x CHP_IN x CHP_OUT / 2 DSPs**; a pair's 9 x CHP_IN products in groups of 4 (the last shorter), each group's sum split in two |
 | convsp1 | `pointwise_packed`, int16 out | the same, `activation::relu8`: uint8 out |
 | convsp2/3, final | `conv1x1`, int16 in | `conv1x1`, uint8 in (and out, but final's sums) |
 | final's rounding | 17 fraction bits to 16 (SHIFT 1) | 12 to 16: **SHIFT -4**, a shift left, exact (`round_shift`) |
@@ -341,10 +341,10 @@ checks it is current when the capture is there). F is 4 to 8 (ranges 0 .. 15.9 d
 0 .. 0.996). A new image whose activations go past a layer's range saturates at 255:
 `python tools/specpw_unet_act8.py --check` measures that on every capture (below).
 
-**Tables** (DSPs per packed conv: PO / 2 x PI x 9; cycles a patch (H x W + W + 1) x IN/PI x OUT/PO;
-at equal DSPs, PI with 9 x PI a multiple of 4, so the groups come out whole):
+**Tables** (DSPs per packed conv: CHP_OUT / 2 x CHP_IN x 9; cycles a patch (H x W + W + 1) x IN/CHP_IN x OUT/CHP_OUT;
+at equal DSPs, CHP_IN with 9 x CHP_IN a multiple of 4, so the groups come out whole):
 
-| Layer (PI x PO) | small | medium | large |
+| Layer (CHP_IN x CHP_OUT) | small | medium | large |
 |---|---|---|---|
 | convsp1 (P1) | 4 096 (32) | 14 336 (8) | 14 336 (8) |
 | double1 a / b | 6 342 (12×2) / 6 342 (12×2) | 16 912 (3×6) / 16 912 (6×6) | 33 824 (8×2) / 33 824 (16×2) |
@@ -360,7 +360,7 @@ at equal DSPs, PI with 9 x PI a multiple of 4, so the groups come out whole):
 | **measured** (`_opt_u8`, 250 MHz, five images, 2026-11-09) | **19.31 ms** (7 258 cycles a patch) | **46.56 ms** (17 503) | **93.08 ms** (34 993) |
 
 - **medium, large:** the same DSPs as `_opt` at half the cycles: about 2x. Large is `_opt`'s
-  table with PO 1 → 2; its next faster table (33 824) would need 1 652 DSPs.
+  table with CHP_OUT 1 → 2; its next faster table (33 824) would need 1 652 DSPs.
 - **small is DDR-bound:** 245 760 bytes a patch at the ~9.2 GB/s the four ports get
   (justounetsimple_opt, measured) is ~26.7 us, ~6 700 cycles at 250 MHz; the convs are sized just
   under that (6 552) and convsp1 at 32 bands (4 096). So ~1.47x, not 2x.
@@ -371,7 +371,7 @@ at equal DSPs, PI with 9 x PI a multiple of 4, so the groups come out whole):
 - **Measured (2026-11-09, `benchmark.ipynb`, five images):** medium and large within 0.18 % and 0.14 %
   of T, exactly 2.00x `_opt`. Small 7 258 cycles a patch, 8 % over the ~6 700 predicted: DDR-bound as
   predicted, but its four ports got 8.5 GB/s (245 760 bytes ÷ 29.0 us), not the 9.2 assumed (that was
-  the read-ahead reader's; `read_patch_rows_simple` gets less). `justounetsimple_opt_tiled`, with the
+  the read-ahead reader's; `read_patch_rows` gets less). `justounetsimple_opt_tiled`, with the
   same reads, takes the same 7 259. So 1.36x, not 1.47x. Accuracy 0.02-0.03 points under `_opt`
   (93.68 / 93.78 / 93.87 %).
 - The predictions were the performance model above, made before the build. On the build, check: the
@@ -416,17 +416,17 @@ their int16 kernels (above), and packing does not shrink the conv engines' fixed
 | | `sp_unet_small_opt_zynq7020` | `_u8_zynq7020` / `_u8_zynq7030` |
 |---|---|---|
 | Activations | int16, 10 fraction bits | uint8, each layer its own (`specpw_unet_act8_fracs.hpp`) |
-| 3x3 convs | `conv3x3_tiled_ram`, KT x PI x PO multipliers | `conv3x3_tiled_ram` with `PACKED`: output channels 2j and 2j + 1 share each tap, **KT x PI x PO / 2 DSPs** |
+| 3x3 convs | `conv3x3_tiled_ram`, TAPS_PER_STEP x CHP_IN x CHP_OUT multipliers | `conv3x3_tiled_ram` with `PACKED`: output channels 2j and 2j + 1 share each tap, **TAPS_PER_STEP x CHP_IN x CHP_OUT / 2 DSPs** |
 | A DSP's group | — | **one product**: on the DSP48E1 the low channel has 16 bits, and one uint8 x int8 product (up to 32 640) fills them, so each product is split into its two channels on its own (`pack_group<16, 255>` = 1; the ZCU104's DSP48E2 adds 4) |
 | convsp1 | `pointwise_packed`, int16 out | the same, `activation::relu8` |
 | convsp2/3, final | `conv1x1`, a few DSPs | the same on uint8; the smallest (7020 convsp3 and final, 7030 small's too) as LUT multipliers, 8 x 8 bits |
 | Weight memories | 8 bits a multiplier | 25 bits a DSP (two weights packed at load, `DSP_PACK_SHIFT` 16) |
 | Read ports | 1 x 64 bit | 1; 2 on the 7030 small (HP0, HP1; the writer on HP2) |
 
-**Tables** (cycles a patch (H x W + W + 2) x 9/KT x IN/PI x OUT/PO; DSPs KT x PI x PO / 2; at equal
+**Tables** (cycles a patch (H x W + W + 2) x 9/TAPS_PER_STEP x IN/CHP_IN x OUT/CHP_OUT; DSPs TAPS_PER_STEP x CHP_IN x CHP_OUT / 2; at equal
 DSPs the fewest output lanes, since each needs a rounding unit):
 
-| Layer (PI x PO x KT) | small, 7020 | small, 7030 | medium, 7030 | large, 7030 |
+| Layer (CHP_IN x CHP_OUT x TAPS_PER_STEP) | small, 7020 | small, 7030 | medium, 7030 | large, 7030 |
 |---|---|---|---|---|
 | convsp1 (bands a chunk, passes) | 36 864 (20, 6) | 21 504 (16, 3) | 73 728 (20, 12) | 114 688 (16, 16) |
 | double1 a / b | 38 088 (6x2x3) / 38 088 (6x2x3) | 19 044 (12x2x3) / 19 044 (12x2x3) | 76 176 (6x2x3) / 76 176 (12x2x3) | **152 352** (16x2x1) / **152 352** (32x2x1) |
@@ -709,12 +709,12 @@ Routed, kernel alone (without the interconnects); by process in
   `ROWS_PER_STEP` (always 3) is gone. The same answers bit for bit; **not built yet**: check csynth that
   the nest flattened at II = 1 and T stays 9 828 / 34 944 / 69 888 cycles a patch (the 7020 kernel uses
   `conv3x3_tiled_ram`, not changed).
-- 2026-11-04: every kernel reads with `read_patch_rows_simple` (a plain `m_axi` pointer, one burst a
+- 2026-11-04: every kernel reads with `read_patch_rows` (a plain `m_axi` pointer, one burst a
   patch row that HLS infers), as `justounetsimple_opt` since 2026-11-03; `read_patch_rows` (the
   read-ahead `burst_maxi` reader) is kept but unused. Each row now waits for DDR's first word: on
   `justounetsimple_opt` that cost 17.87 → 20 ms. Not built: check hls.log for the inferred read
   bursts (no "could not be inferred") and compare the cycles a patch with the last run.
-- 2026-11-06: the three ZCU104 kernels with `read_patch_rows_simple` at 250 MHz on five other images
+- 2026-11-06: the three ZCU104 kernels with `read_patch_rows` at 250 MHz on five other images
   (`benchmark.ipynb`, speed_zcu104.md "Five images"): 9 856 / 34 994 / 69 976 cycles a patch (small / medium / large), against 9 859 / 35 006 /
   70 007 before: the simple reader costs them nothing. 93.70 / 93.81 / 93.89 % against the labels,
   as classify_fixed on the images checked.
@@ -759,3 +759,4 @@ Routed, kernel alone (without the interconnects); by process in
   the reversal 19.7 s (cnn_accelerator was built with no -O, as cnn-1d's), 23.0 s in all; now built
   with -O3 (Release, software/opu/CMakeLists.txt): the reversal 663 ms, the cube loaded in 3.36 s,
   3.66 s in all (the file likely cached: the third run in a row), the kernel 18 066 900 cycles.
+- 2026-12-18: the code's names matched to the thesis report (no change to what is computed): per-step channels `CHP_IN` / `CHP_OUT` (were `PI` / `PO`, `*_IN_PER_CYCLE` / `*_OUT_PER_CYCLE`, the simple kernels' `UI` / `UO`), groups `G_IN` / `G_OUT`, `B_CHUNK` / `N_CHUNKS` / `N_PASS`, `N_PPOS` / `N_OUTPOS`, `N_READ_PORTS`, `N_WORDS_PER_PIXEL`, `ROUND_BITS` (was `SHIFT` / `OUTPUT_SHIFT`), `iterating_sum`, `line_buffer`, `PACK_GROUP`, `TAPS_PER_STEP` (was `KT`); the pixel buffer's strips are row groups; `read_patch_rows_simple` is now `read_patch_rows` (the old one, unused, deleted).

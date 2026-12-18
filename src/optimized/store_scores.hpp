@@ -31,23 +31,25 @@ WORD_T scores_and_class(const vec_t<sum_t, CLASSES>& sums) {
 template<int PATCH_HEIGHT, int PATCH_WIDTH, int ROUND_BITS, int CLASSES, int BURSTS_IN_FLIGHT, typename WORD_T>
 void store_rows(hls::stream<vec_t<sum_t, CLASSES> >& in, hls::burst_maxi<WORD_T> dout, int height, int width) {
     #pragma HLS INLINE
-    const int rows = patch_rows<PATCH_HEIGHT>(height), cols = patch_cols<PATCH_WIDTH>(width);
+    const int n_patch_rows = patch_rows<PATCH_HEIGHT>(height), n_patch_cols = patch_cols<PATCH_WIDTH>(width);
     int unacknowledged = 0;
-    patch_row: for (int pr = 0; pr < rows; pr++) {
-        patch_col: for (int pc = 0; pc < cols; pc++) {
-            line: for (int r = 0; r < PATCH_HEIGHT; r++) {
-                const int y = pr * PATCH_HEIGHT + r, left = pc * PATCH_WIDTH;
-                const int inside = y >= height ? 0 : width - left < PATCH_WIDTH ? width - left : PATCH_WIDTH;
-                if (inside > 0) {
+    patch_row_loop: for (int patch_row = 0; patch_row < n_patch_rows; patch_row++) {
+        patch_col_loop: for (int patch_col = 0; patch_col < n_patch_cols; patch_col++) {
+            row_in_patch_loop: for (int row_in_patch = 0; row_in_patch < PATCH_HEIGHT; row_in_patch++) {
+                const int image_row = patch_row * PATCH_HEIGHT + row_in_patch, patch_first_col = patch_col * PATCH_WIDTH;
+                const int pixels_in_image = image_row >= height ? 0
+                                          : width - patch_first_col < PATCH_WIDTH ? width - patch_first_col : PATCH_WIDTH;
+                if (pixels_in_image > 0) {
                     if (unacknowledged == BURSTS_IN_FLIGHT) dout.write_response();
                     else unacknowledged++;
-                    dout.write_request(mul<false, uint32_t>((uint16_t)y, (uint16_t)width) + left, inside);
+                    dout.write_request(mul<false, uint32_t>((uint16_t)image_row, (uint16_t)width) + patch_first_col,
+                                       pixels_in_image);
                 }
-                put: for (int x = 0; x < inside; x++) {
+                put: for (int x = 0; x < pixels_in_image; x++) {
                     #pragma HLS PIPELINE II=1
                     dout.write(scores_and_class<ROUND_BITS, CLASSES, WORD_T>(in.read()));
                 }
-                drop: for (int x = inside; x < PATCH_WIDTH; x++) {
+                drop: for (int x = pixels_in_image; x < PATCH_WIDTH; x++) {
                     #pragma HLS PIPELINE II=1
                     in.read();
                 }

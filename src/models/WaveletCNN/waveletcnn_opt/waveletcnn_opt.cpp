@@ -1,5 +1,5 @@
 #include "waveletcnn_opt.hpp"
-#include "../../../optimized/read_patch_rows_simple.hpp"
+#include "../../../optimized/read_patch_rows.hpp"
 #include "../../../optimized/pixel_buffer.hpp"
 #include "../../../optimized/dwt_proj.hpp"
 #include "../../../optimized/conv3x3_tiled.hpp"
@@ -39,20 +39,20 @@ void waveletcnn_opt(const cube_word_t* din0, const cube_word_t* din1,
     #pragma HLS INTERFACE mode=s_axilite port=return bundle=control
     #pragma HLS DATAFLOW
 
-    hls::stream<cube_word_t> cube_words[READ_PORTS];
-    hls::stream<vec_t<act8_t, DWT_BANDS_PER_CYCLE>, 64> zscores("zscores");
+    hls::stream<cube_word_t> cube_words[N_READ_PORTS];
+    hls::stream<vec_t<act8_t, DWT_B_CHUNK>, 64> zscores("zscores");
     hls::stream<vec_t<act_t, MID_CHANNELS>, 64> projected("projected");
     hls::stream<vec_t<act_t, MID_CHANNELS>, 32> conv_act("conv_act");
     hls::stream<vec_t<sum_t, CLASSES>, 32> scores("scores");
     hls::stream<bool> all_written("all_written");
     #pragma HLS STREAM variable=cube_words depth=64
 
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 0>(din0, cube_words[0], height, width);
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 1>(din1, cube_words[1], height, width);
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 2>(din2, cube_words[2], height, width);
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 3>(din3, cube_words[3], height, width);
-    pixel_buffer<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, FIRST_KEPT_WORD, BANDS_PER_WORD, DWT_BANDS_PER_CYCLE,
-                 READ_PORTS, DWT_CYCLES_PER_PIXEL, zscore::FRAC, zscore::IN_MAX, zscore::A, zscore::B,
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 0>(din0, cube_words[0], height, width);
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 1>(din1, cube_words[1], height, width);
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 2>(din2, cube_words[2], height, width);
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 3>(din3, cube_words[3], height, width);
+    pixel_buffer<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, FIRST_KEPT_WORD, BANDS_PER_WORD, DWT_B_CHUNK,
+                 N_READ_PORTS, DWT_N_CHUNKS, zscore::FRAC, zscore::IN_MAX, zscore::A, zscore::B,
                  ZSCORE_ON_DSPS>(cube_words, zscores, height, width);
 
     // The wavelet transform's taps in LUTs (8 constants), the projection 226 -> 12 on DSPs.
@@ -63,7 +63,7 @@ void waveletcnn_opt(const cube_word_t* din0, const cube_word_t* din1,
 
     // The 3x3 conv, 12 -> 12, and its LeakyReLU.
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, MID_CHANNELS, MID_CHANNELS, MID_CHANNELS,
-                  CONV_OUT_PER_CYCLE, CONV_SUM_FRAC_BITS - weights::conv_block_0_bias_frac, weights::conv_block_0_weight,
+                  CONV_CHP_OUT, CONV_SUM_FRAC_BITS - weights::conv_block_0_bias_frac, weights::conv_block_0_weight,
                   weights::conv_block_0_bias, true,
                   activation::leaky, CONV_SUM_FRAC_BITS - ACTIVATION_FRAC_BITS>(projected, conv_act, height, width);
 

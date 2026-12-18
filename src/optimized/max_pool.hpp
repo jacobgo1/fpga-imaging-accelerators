@@ -7,28 +7,28 @@
 // block's last value arrives. T: the activations' type, int16 or uint8.
 template<int MAP_HEIGHT, int MAP_WIDTH, int CHANNELS, typename T = act_t>
 void max_pool_patch(hls::stream<vec_t<T, CHANNELS> >& in, hls::stream<vec_t<T, CHANNELS> >& out) {
-    T even_row[MAP_WIDTH / 2][CHANNELS];   // the even row, pooled in pairs
-    #pragma HLS ARRAY_PARTITION variable=even_row type=complete dim=2
-    T left[CHANNELS];                      // the even column's value
-    #pragma HLS ARRAY_PARTITION variable=left type=complete
-    for (int y = 0; y < MAP_HEIGHT; y++)
-        for (int x = 0; x < MAP_WIDTH; x++) {
+    T line_buffer[MAP_WIDTH / 2][CHANNELS];   // the even row, pooled in pairs
+    #pragma HLS ARRAY_PARTITION variable=line_buffer type=complete dim=2
+    T pair_left[CHANNELS];                    // the even column's value
+    #pragma HLS ARRAY_PARTITION variable=pair_left type=complete
+    row_loop: for (int row = 0; row < MAP_HEIGHT; row++)
+        col_loop: for (int col = 0; col < MAP_WIDTH; col++) {
             #pragma HLS PIPELINE II=1
-            #pragma HLS DEPENDENCE variable=even_row type=inter false
-            const vec_t<T, CHANNELS> value = in.read();
-            vec_t<T, CHANNELS> pooled;
+            #pragma HLS DEPENDENCE variable=line_buffer type=inter false
+            const vec_t<T, CHANNELS> input_pixel = in.read();
+            vec_t<T, CHANNELS> block_max;
             for (int ch = 0; ch < CHANNELS; ch++) {
                 #pragma HLS UNROLL
-                const T a = value.v[ch];
-                if (x % 2 == 0) {
-                    left[ch] = a;
+                const T value = input_pixel.v[ch];
+                if (col % 2 == 0) {
+                    pair_left[ch] = value;
                 } else {
-                    const T pair = max2(left[ch], a);
-                    if (y % 2 == 0) even_row[x / 2][ch] = pair;
-                    else pooled.v[ch] = max2(even_row[x / 2][ch], pair);
+                    const T pair_max = max2(pair_left[ch], value);
+                    if (row % 2 == 0) line_buffer[col / 2][ch] = pair_max;
+                    else block_max.v[ch] = max2(line_buffer[col / 2][ch], pair_max);
                 }
             }
-            if (y % 2 == 1 && x % 2 == 1) out.write(pooled);
+            if (row % 2 == 1 && col % 2 == 1) out.write(block_max);
         }
 }
 

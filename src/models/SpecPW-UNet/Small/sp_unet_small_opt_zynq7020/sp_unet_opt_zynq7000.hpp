@@ -10,7 +10,7 @@
 // LUTs and flip-flops are the scarce part, so every conv keeps its window in three
 // row memories (conv3x3_tiled_ram) and sends ReLU'd activations itself; the stem's
 // later layers take a few inputs a step on a few DSPs; one or two 64-bit read ports
-// (each kernel's READ_PORTS); the FIFOs between the processes 2 deep (16 would save
+// (each kernel's N_READ_PORTS); the FIFOs between the processes 2 deep (16 would save
 // 7 % of the time on paper, 0.13 % measured, and the LUTs are not there); the skip in
 // block RAM. See optimizations_implemented/sp_unet.md.
 
@@ -30,9 +30,9 @@ typedef hls::vector<int32_t, 4> score_word_t;   // 3 scores and the class
 // A conv's size in a kernel's table: input and output channels and taps of the
 // window a cycle (1, or a column of 3), and whether its multipliers are DSPs
 // (packed convs: always).
-template<int IN_PER_CYCLE_, int OUT_PER_CYCLE_, int TAPS_PER_STEP_, bool DSP_>
+template<int CHP_IN_, int CHP_OUT_, int TAPS_PER_STEP_, bool DSP_>
 struct tiled_ram_layer_size {
-    static constexpr int IN_PER_CYCLE = IN_PER_CYCLE_, OUT_PER_CYCLE = OUT_PER_CYCLE_;
+    static constexpr int CHP_IN = CHP_IN_, CHP_OUT = CHP_OUT_;
     static constexpr int TAPS_PER_STEP = TAPS_PER_STEP_;
     static constexpr bool DSP = DSP_;
 };

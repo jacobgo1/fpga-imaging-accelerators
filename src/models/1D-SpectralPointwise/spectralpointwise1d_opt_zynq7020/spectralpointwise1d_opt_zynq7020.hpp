@@ -11,7 +11,7 @@
 
 constexpr int CUBE_BANDS = 120;
 constexpr int BANDS_PER_WORD = 4;
-constexpr int WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
+constexpr int N_WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
 constexpr int FIRST_KEPT_WORD = 2;                            // raw bands 0-7 are dropped
 constexpr int CLASSES = 3;
 constexpr int LANES = 2;                                      // read ports, each with its own network
@@ -19,8 +19,8 @@ constexpr int BLOCK_PIXELS = 8;                               // pixels a burst
 
 constexpr bool ZSCORE_ON_DSPS = true;
 constexpr bool CONVSP1_ON_DSPS = true;
-constexpr int CONVSP2_OUT_PER_CYCLE = 1;   constexpr bool CONVSP2_ON_DSPS = false;
-constexpr int CONVSP3_OUT_PER_CYCLE = 1;   constexpr bool CONVSP3_ON_DSPS = false;
+constexpr int CONVSP2_CHP_OUT = 1;   constexpr bool CONVSP2_ON_DSPS = false;
+constexpr int CONVSP3_CHP_OUT = 1;   constexpr bool CONVSP3_ON_DSPS = false;
 
 typedef hls::vector<uint16_t, BANDS_PER_WORD> cube_word_t;
 typedef hls::vector<int32_t, 4> score_word_t;   // 3 scores and the class

@@ -12,9 +12,9 @@ constexpr int CUBE_BANDS = 120;           // bands per pixel in the raw cube
 constexpr int MODEL_BANDS = 110;          // bands the model uses (raw 8-117)
 constexpr int BASE_CHANNELS = 6;
 constexpr int CLASSES = 3;
-constexpr int READ_PORTS = 4;
+constexpr int N_READ_PORTS = 4;
 constexpr int BANDS_PER_WORD = 8;         // one 128-bit word
-constexpr int CONV1_BANDS_PER_CYCLE = 32;
+constexpr int CONV1_B_CHUNK = 32;
 constexpr int ZSCORE_FRAC_BITS = 5;       // fraction bits of the int8 z-scores
 constexpr int ACTIVATION_FRAC_BITS = 11;  // ... of the int16 activations
 constexpr int SCORE_FRAC_BITS = 16;       // ... of the scores
@@ -23,7 +23,7 @@ typedef hls::vector<uint16_t, BANDS_PER_WORD> cube_word_t;
 typedef hls::vector<int32_t, 4> score_word_t;   // 3 scores and the class
 
 constexpr int HALF_PATCH = PATCH_SIZE / 2;
-constexpr int WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
+constexpr int N_WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
 constexpr int FIRST_KEPT_WORD = zscore::FIRST_BAND / BANDS_PER_WORD;
 constexpr bool ZSCORE_ON_DSPS = true;
 constexpr bool CONV2_TO_4_ON_DSPS = true;

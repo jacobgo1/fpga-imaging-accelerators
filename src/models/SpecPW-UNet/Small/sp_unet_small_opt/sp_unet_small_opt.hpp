@@ -6,12 +6,12 @@
 // SpecPW-UNet small, direct convs, on the ZCU104: the chain and its sizes are in the .cpp.
 // Every process takes at most T = 9 828 cycles a patch; the multipliers of each:
 namespace sizes {
-constexpr int CONVSP1_BANDS_PER_CYCLE = 16;     // convsp1: 16 bands a cycle, 7 cycles a pixel (7 168), 192 DSPs
+constexpr int CONVSP1_B_CHUNK = 16;     // convsp1: 16 bands a cycle, 7 cycles a pixel (7 168), 192 DSPs
 constexpr bool ZSCORE_ON_DSPS = false;          // the z-score's 32 multipliers in LUTs: the DSPs are for the convs
 constexpr bool CONVSP2_3_ON_DSPS = true;        // convsp2 and convsp3 on DSPs: in LUTs they took ~25 k LUTs (small)
-constexpr int CONVSP2_OUT_PER_CYCLE = 2;        // convsp2 24 -> 12: 6 cycles a pixel (6 144), 48 DSPs
-constexpr int CONVSP3_OUT_PER_CYCLE = 2;        // convsp3 12 -> 12: 6 (6 144), 24 DSPs
-constexpr int FINAL_OUT_PER_CYCLE = 1;          // final 8 -> 3: 3 (3 072), 8 in LUTs
+constexpr int CONVSP2_CHP_OUT = 2;        // convsp2 24 -> 12: 6 cycles a pixel (6 144), 48 DSPs
+constexpr int CONVSP3_CHP_OUT = 2;        // convsp3 12 -> 12: 6 (6 144), 24 DSPs
+constexpr int FINAL_CHP_OUT = 1;          // final 8 -> 3: 3 (3 072), 8 in LUTs
 // The convs: channels, cycles a pixel x pixels (+ a row) = cycles a patch, multipliers.
 typedef layer_size< 4, 4, true> DOUBLE1_CONV1;  // 12 -> 12   3 x 3 = 9      x 1 057 = 9 513      144
 typedef layer_size< 4, 4, true> DOUBLE1_CONV2;  // 12 -> 12   3 x 3 = 9      x 1 057 = 9 513      144

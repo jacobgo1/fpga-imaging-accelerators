@@ -46,7 +46,7 @@ src/models/MODEL/    one folder per network; in it one folder per kernel K (K.cp
 src/golden/          layers.hpp: the plain-loop layers the golden kernels are built from (what is
                      computed), one template each for float and quantized weights
 src/simple/layers.hpp  the _simple kernels' layers: golden-style plain loops in integers with
-                     pragmas only (conv, conv_concat, conv1d, dense, maxpool2, maxpool1d, duplicate,
+                     pragmas only (conv, conv_concat, conv1d_pool, dense, maxpool2, duplicate,
                      dwt, the reads and writes)
 src/optimized/       streaming, integer fixed-point building blocks (how it is done fast),
                      one module per file, for every board; each kernel sets
@@ -111,10 +111,10 @@ from src/golden/layers.hpp, the network in src/models/SpecPW-UNet/specpw_unet.hp
 classify_fixed in tools/specpw_unet_model.py, the same as plain C++ loops in
 tb/sp_unet_small_opt/specpw_unet_fixed_golden.hpp), `sp_unet_small_opt`, `_medium_opt`,
 `_large_opt` (fast, ZCU104: the raw cube in, bit for bit classify_fixed; direct 3x3 convs
-(conv3x3_tiled, PI x PO a cycle, the ReLU inside), raster order, duplicate (to the skip) / max_pool /
+(conv3x3_tiled, CHP_IN x CHP_OUT a cycle, the ReLU inside), raster order, duplicate (to the skip) / max_pool /
 upsample; T = 9 828 / 34 944 / 69 888 cycles a patch, 1 452 / 1 297 / 1 184 DSPs; small
 measured 26.2 ms at 250 MHz; the design in src/models/SpecPW-UNet/Small/sp_unet_small_opt/sp_unet_opt.hpp,
-the chain and each size's table of PI x PO per layer in its .cpp; one testbench check,
+the chain and each size's table of CHP_IN x CHP_OUT per layer in its .cpp; one testbench check,
 tb/sp_unet_small_opt/sp_unet_opt_check.hpp; a Winograd version was removed
 2026-10-31, see sp_unet.md),
 `sp_unet_small_opt_u8`, `_medium_opt_u8`, `_large_opt_u8` (the same, ZCU104, every activation uint8
@@ -152,7 +152,7 @@ The simple kernels, for the paper against the DPU, one for each of the eight net
 `_large_simple` (ZCU104): the same answers as `_opt` bit for bit, but the golden kernels' shape:
 one function a layer, a DATAFLOW loop over the patches (1D: blocks of 256 pixels), pixel words
 (`hls::vector`; the 1D networks' holds the whole spectrum) through streams, a whole-patch map
-(ping-pong, AGGREGATEd) only before a 3x3 conv, each conv one pipelined loop with UI x UO
+(ping-pong, AGGREGATEd) only before a 3x3 conv, each conv one pipelined loop with CHP_IN x CHP_OUT
 multipliers unrolled (2D taps not unrolled), from src/simple/layers.hpp only; no src/optimized/
 modules, no DSP packing, no `mul<DSP>`. One read port, no cycle counter. Their tests are the
 `_opt` check headers. Predicted ~39 / 125 / 125 / 49 / 98 / 49 / 110 / 196 ms an image; see

@@ -1,0 +1,232 @@
+% Predicted cycles of each process of the optimized ZCU104 kernels (the cycle model, Section \ref{sec:perf-model}).
+% Needs \usepackage{pgfplots} and \pgfplotsset{compat=1.18} in the preamble, and \usepackage{subcaption} for the SpecPW-UNet figures; every option is in the axis itself.
+% Where several kernels have the same cycles, their numbers print in the same place.
+
+
+% 1D-Justo-LiuNet and 1D-Justo-LiuNet-BN (the same layer sizes, so one line)
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=\textwidth, height=10cm, ylabel={Predicted cycles a pixel},
+      ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      thick, mark size=2pt,
+      nodes near coords, point meta=explicit symbolic,
+      every node near coord/.append style={font=\scriptsize, anchor=south},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read,Z-score,conv1,conv2,conv3,conv4,Dense,Store}]
+      \addplot[color=red!70, mark=*] coordinates {
+        (Read,7.5) [7.5] (Z-score,15) [15] (conv1,17) [17] (conv2,16) [16] (conv3,18) [18] (conv4,16) [16] (Dense,16) [16] (Store,1) [1]};
+      \legend{\texttt{justoliunet\_opt} / \texttt{justoliunet\_bn\_opt}}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a pixel of each layer of 1D-Justo-LiuNet and 1D-Justo-LiuNet-BN on the ZCU104. The slowest layer, conv3, sets the pace: 18 cycles a pixel}
+  \label{fig:pred-cycles-justoliunet}
+\end{figure}
+
+% 1D-SpectralPointwise: cycles a pixel of one lane (four lanes side by side, T = 15 / 4)
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=\textwidth, height=10cm, ylabel={Predicted cycles a pixel (one lane)},
+      ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      thick, mark size=2pt,
+      nodes near coords, point meta=explicit symbolic,
+      every node near coord/.append style={font=\scriptsize, anchor=south},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read,Z-score + convsp1,convsp2,convsp3}]
+      \addplot[color=red!70, mark=*] coordinates {
+        (Read,15) [15] (Z-score + convsp1,15) [15] (convsp2,12) [12] (convsp3,3) [3]};
+      \legend{\texttt{spectralpointwise1d\_opt}}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a pixel of each layer of one lane of 1D-SpectralPointwise on the ZCU104. Four lanes run side by side, so the kernel takes $15 / 4 = 3.75$ cycles a pixel}
+  \label{fig:pred-cycles-spectralpointwise1d}
+\end{figure}
+
+% 2D-Justo-UNet-Simple (justounetsimple_opt_tiled)
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=\textwidth, height=10cm, ylabel={Predicted cycles a patch},
+      ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      thick, mark size=2pt,
+      nodes near coords, point meta=explicit symbolic,
+      every node near coord/.append style={font=\scriptsize, anchor=south},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read,Pixel buffer,conv1,Max pool 1,conv2,Max pool 2,Upsample 1,conv3,Upsample 2,conv4,Store}]
+      \addplot[color=red!70, mark=*] coordinates {
+        (Read,3840) [3\,840] (Pixel buffer,5120) [5\,120] (conv1,5285) [5\,285] (Max pool 1,1024) [1\,024] (conv2,3276) [3\,276] (Max pool 2,256) [256] (Upsample 1,320) [320] (conv3,1638) [1\,638] (Upsample 2,1280) [1\,280] (conv4,3171) [3\,171] (Store,1024) [1\,024]};
+      \legend{\texttt{justounetsimple\_opt\_tiled}}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of 2D-Justo-UNet-Simple on the ZCU104. The slowest layer, conv1, sets the pace: 5\,285 cycles a patch}
+  \label{fig:pred-cycles-justounetsimple}
+\end{figure}
+
+% WaveletCNN
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=\textwidth, height=10cm, ylabel={Predicted cycles a patch},
+      ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      thick, mark size=2pt,
+      nodes near coords, point meta=explicit symbolic,
+      every node near coord/.append style={font=\scriptsize, anchor=south},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read,Pixel buffer,DWT + projection,conv 3x3,head 1x1,Store}]
+      \addplot[color=red!70, mark=*] coordinates {
+        (Read,3840) [3\,840] (Pixel buffer,8192) [8\,192] (DWT + projection,8192) [8\,192] (conv 3x3,6342) [6\,342] (head 1x1,1024) [1\,024] (Store,1024) [1\,024]};
+      \legend{\texttt{waveletcnn\_opt}}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of WaveletCNN on the ZCU104. The fused DWT and projection and the pixel buffer set the pace: 8\,192 cycles a patch}
+  \label{fig:pred-cycles-waveletcnn}
+\end{figure}
+
+% SpecPW-UNet small / medium / large
+% (a) the encoder, (b) the decoder, stacked so the layer names have room; both halves have the same largest value, so the same y scale
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}{\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        width=\textwidth, height=9cm, ylabel={Predicted cycles a patch},
+        ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+        xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+        scaled y ticks=false, ymajorgrids,
+        yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+        thick, mark size=2pt,
+        nodes near coords, point meta=explicit symbolic,
+        every node near coord/.append style={font=\scriptsize, rotate=90, anchor=west},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                      /tikz/every even column/.append style={column sep=0.5cm}},
+        symbolic x coords={Read,Pixel buffer,convsp1,convsp2,convsp3,double1 a,double1 b,Duplicate,Max pool 1,double2 a,double2 b,Max pool 2}]
+        \addplot[color=red!70, mark=*] coordinates {
+          (Read,3840) [3\,840] (Pixel buffer,7168) [7\,168] (convsp1,7168) [7\,168] (convsp2,6144) [6\,144] (convsp3,6144) [6\,144] (double1 a,9513) [9\,513] (double1 b,9513) [9\,513] (Duplicate,1024) [1\,024] (Max pool 1,1024) [1\,024] (double2 a,9828) [9\,828] (double2 b,9828) [9\,828] (Max pool 2,256) [256]};
+        \addplot[color=blue!60, mark=*] coordinates {
+          (Read,3840) [3\,840] (Pixel buffer,14336) [14\,336] (convsp1,14336) [14\,336] (convsp2,16384) [16\,384] (convsp3,12288) [12\,288] (double1 a,33824) [33\,824] (double1 b,33824) [33\,824] (Duplicate,1024) [1\,024] (Max pool 1,1024) [1\,024] (double2 a,34944) [34\,944] (double2 b,34944) [34\,944] (Max pool 2,256) [256]};
+        \addplot[color=orange!80, mark=*] coordinates {
+          (Read,3840) [3\,840] (Pixel buffer,14336) [14\,336] (convsp1,14336) [14\,336] (convsp2,16384) [16\,384] (convsp3,16384) [16\,384] (double1 a,67648) [67\,648] (double1 b,67648) [67\,648] (Duplicate,1024) [1\,024] (Max pool 1,1024) [1\,024] (double2 a,69888) [69\,888] (double2 b,69888) [69\,888] (Max pool 2,256) [256]};
+        \legend{\texttt{sp\_unet\_small\_opt}, \texttt{sp\_unet\_medium\_opt}, \texttt{sp\_unet\_large\_opt}}
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Encoder: read to the second max pool}
+    \label{fig:pred-cycles-specpw-unet-a}
+  \end{subfigure}
+
+  \vspace{0.5cm}
+
+  \begin{subfigure}{\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        width=\textwidth, height=9cm, ylabel={Predicted cycles a patch},
+        ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+        xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+        scaled y ticks=false, ymajorgrids,
+        yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+        thick, mark size=2pt,
+        nodes near coords, point meta=explicit symbolic,
+        every node near coord/.append style={font=\scriptsize, rotate=90, anchor=west},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                      /tikz/every even column/.append style={column sep=0.5cm}},
+        symbolic x coords={Upsample 1,up1,double3 a,double3 b,Upsample 2,up2,Concat,double4 a,double4 b,final,Store}]
+        \addplot[color=red!70, mark=*] coordinates {
+          (Upsample 1,320) [320] (up1,9828) [9\,828] (double3 a,9828) [9\,828] (double3 b,9828) [9\,828] (Upsample 2,1280) [1\,280] (up2,9513) [9\,513] (Concat,1024) [1\,024] (double4 a,8456) [8\,456] (double4 b,8456) [8\,456] (final,3072) [3\,072] (Store,1024) [1\,024]};
+        \addplot[color=blue!60, mark=*] coordinates {
+          (Upsample 1,320) [320] (up1,34944) [34\,944] (double3 a,34944) [34\,944] (double3 b,26208) [26\,208] (Upsample 2,1280) [1\,280] (up2,33824) [33\,824] (Concat,1024) [1\,024] (double4 a,33824) [33\,824] (double4 b,25368) [25\,368] (final,3072) [3\,072] (Store,1024) [1\,024]};
+        \addplot[color=orange!80, mark=*] coordinates {
+          (Upsample 1,320) [320] (up1,69888) [69\,888] (double3 a,69888) [69\,888] (double3 b,69888) [69\,888] (Upsample 2,1280) [1\,280] (up2,67648) [67\,648] (Concat,1024) [1\,024] (double4 a,67648) [67\,648] (double4 b,67648) [67\,648] (final,3072) [3\,072] (Store,1024) [1\,024]};
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Decoder: first upsample to store}
+    \label{fig:pred-cycles-specpw-unet-b}
+  \end{subfigure}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of SpecPW-UNet on the ZCU104. The $3 \times 3$ convolutions on the $16 \times 16$ maps set the pace: 9\,828, 34\,944 and 69\,888 cycles a patch}
+  \label{fig:pred-cycles-specpw-unet}
+\end{figure}
+
+% SpecPW-UNet with uint8 activations, small / medium / large
+% (a) the encoder, (b) the decoder, stacked so the layer names have room; both halves have the same largest value, so the same y scale
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}{\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        width=\textwidth, height=9cm, ylabel={Predicted cycles a patch},
+        ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+        xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+        scaled y ticks=false, ymajorgrids,
+        yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+        thick, mark size=2pt,
+        nodes near coords, point meta=explicit symbolic,
+        every node near coord/.append style={font=\scriptsize, rotate=90, anchor=west},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                      /tikz/every even column/.append style={column sep=0.5cm}},
+        symbolic x coords={Read,Pixel buffer,convsp1,convsp2,convsp3,double1 a,double1 b,Duplicate,Max pool 1,double2 a,double2 b,Max pool 2}]
+        \addplot[color=red!70, mark=*] coordinates {
+          (Read,3840) [3\,840] (Pixel buffer,4096) [4\,096] (convsp1,4096) [4\,096] (convsp2,6144) [6\,144] (convsp3,6144) [6\,144] (double1 a,6342) [6\,342] (double1 b,6342) [6\,342] (Duplicate,1024) [1\,024] (Max pool 1,1024) [1\,024] (double2 a,6552) [6\,552] (double2 b,6552) [6\,552] (Max pool 2,256) [256]};
+        \addplot[color=blue!60, mark=*] coordinates {
+          (Read,3840) [3\,840] (Pixel buffer,14336) [14\,336] (convsp1,14336) [14\,336] (convsp2,16384) [16\,384] (convsp3,12288) [12\,288] (double1 a,16912) [16\,912] (double1 b,16912) [16\,912] (Duplicate,1024) [1\,024] (Max pool 1,1024) [1\,024] (double2 a,17472) [17\,472] (double2 b,17472) [17\,472] (Max pool 2,256) [256]};
+        \addplot[color=orange!80, mark=*] coordinates {
+          (Read,3840) [3\,840] (Pixel buffer,14336) [14\,336] (convsp1,14336) [14\,336] (convsp2,16384) [16\,384] (convsp3,16384) [16\,384] (double1 a,33824) [33\,824] (double1 b,33824) [33\,824] (Duplicate,1024) [1\,024] (Max pool 1,1024) [1\,024] (double2 a,34944) [34\,944] (double2 b,34944) [34\,944] (Max pool 2,256) [256]};
+        \legend{\texttt{sp\_unet\_small\_opt\_u8}, \texttt{sp\_unet\_medium\_opt\_u8}, \texttt{sp\_unet\_large\_opt\_u8}}
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Encoder: read to the second max pool}
+    \label{fig:pred-cycles-specpw-unet-u8-a}
+  \end{subfigure}
+
+  \vspace{0.5cm}
+
+  \begin{subfigure}{\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        width=\textwidth, height=9cm, ylabel={Predicted cycles a patch},
+        ymin=0, enlarge x limits=0.04, enlarge y limits={upper, value=0.18},
+        xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+        scaled y ticks=false, ymajorgrids,
+        yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+        thick, mark size=2pt,
+        nodes near coords, point meta=explicit symbolic,
+        every node near coord/.append style={font=\scriptsize, rotate=90, anchor=west},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=-1, font=\small,
+                      /tikz/every even column/.append style={column sep=0.5cm}},
+        symbolic x coords={Upsample 1,up1,double3 a,double3 b,Upsample 2,up2,Concat,double4 a,double4 b,final,Store}]
+        \addplot[color=red!70, mark=*] coordinates {
+          (Upsample 1,320) [320] (up1,6552) [6\,552] (double3 a,6552) [6\,552] (double3 b,6552) [6\,552] (Upsample 2,1280) [1\,280] (up2,6342) [6\,342] (Concat,1024) [1\,024] (double4 a,6342) [6\,342] (double4 b,4228) [4\,228] (final,3072) [3\,072] (Store,1024) [1\,024]};
+        \addplot[color=blue!60, mark=*] coordinates {
+          (Upsample 1,320) [320] (up1,17472) [17\,472] (double3 a,17472) [17\,472] (double3 b,13104) [13\,104] (Upsample 2,1280) [1\,280] (up2,16912) [16\,912] (Concat,1024) [1\,024] (double4 a,16912) [16\,912] (double4 b,12684) [12\,684] (final,3072) [3\,072] (Store,1024) [1\,024]};
+        \addplot[color=orange!80, mark=*] coordinates {
+          (Upsample 1,320) [320] (up1,34944) [34\,944] (double3 a,34944) [34\,944] (double3 b,34944) [34\,944] (Upsample 2,1280) [1\,280] (up2,33824) [33\,824] (Concat,1024) [1\,024] (double4 a,33824) [33\,824] (double4 b,33824) [33\,824] (final,3072) [3\,072] (Store,1024) [1\,024]};
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Decoder: first upsample to store}
+    \label{fig:pred-cycles-specpw-unet-u8-b}
+  \end{subfigure}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of SpecPW-UNet with uint8 activations on the ZCU104. The $3 \times 3$ convolutions on the $16 \times 16$ maps set the pace: 6\,552, 17\,472 and 34\,944 cycles a patch}
+  \label{fig:pred-cycles-specpw-unet-u8}
+\end{figure}

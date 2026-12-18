@@ -1,5 +1,5 @@
 #include "sp_unet_medium_opt.hpp"
-#include "../../../../optimized/read_patch_rows_simple.hpp"
+#include "../../../../optimized/read_patch_rows.hpp"
 #include "../../../../optimized/pixel_buffer.hpp"
 #include "../../../../optimized/pointwise_packed.hpp"
 #include "../../../../optimized/conv1x1.hpp"
@@ -38,8 +38,8 @@ void sp_unet_medium_opt(const cube_word_t* din0, const cube_word_t* din1,
     #pragma HLS DATAFLOW
     constexpr int HALF_PATCH = PATCH_SIZE / 2;
     constexpr int PIXELS = PATCH_SIZE * PATCH_SIZE;
-    hls::stream<cube_word_t> cube_words[READ_PORTS];
-    hls::stream<vec_t<act8_t, sizes::CONVSP1_BANDS_PER_CYCLE>, 64> zscores("zscores");
+    hls::stream<cube_word_t> cube_words[N_READ_PORTS];
+    hls::stream<vec_t<act8_t, sizes::CONVSP1_B_CHUNK>, 64> zscores("zscores");
     // 16 deep between the layers, not 2: they run at the same rate, and a pipeline
     // freezes all its stages when one read or write waits, so one conv's short
     // wait froze the next (11 503 cycles a patch with 2, 9 856 with 16).
@@ -64,8 +64,8 @@ void sp_unet_medium_opt(const cube_word_t* din0, const cube_word_t* din1,
     hls::stream<vec_t<sum_t, CLASSES>, 32> scores("scores");
     hls::stream<bool> all_written("all_written");
 
-    // pixel_buffer takes a strip's words in 480 of each 896 steps: room for a
-    // strip row lets the readers use the other 416 too (11 503 to 9 856 cycles a patch).
+    // pixel_buffer takes a row group's words in 480 of each 896 steps: room for a
+    // row group's row lets the readers use the other 416 too (11 503 to 9 856 cycles a patch).
     #pragma HLS STREAM variable=cube_words depth=512
     #pragma HLS BIND_STORAGE variable=cube_words type=fifo impl=bram
     #pragma HLS BIND_STORAGE variable=skip type=fifo impl=uram
@@ -89,81 +89,81 @@ void sp_unet_medium_opt(const cube_word_t* din0, const cube_word_t* din1,
     #pragma HLS BIND_STORAGE variable=double4_relu1 type=fifo impl=srl
     #pragma HLS BIND_STORAGE variable=double4_out   type=fifo impl=srl
 
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 0>(din0, cube_words[0], height, width);
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 1>(din1, cube_words[1], height, width);
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 2>(din2, cube_words[2], height, width);
-    read_patch_rows_simple<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, READ_PORTS, 3>(din3, cube_words[3], height, width);
-    pixel_buffer<PATCH_SIZE, PATCH_SIZE, WORDS_PER_PIXEL, FIRST_KEPT_WORD, BANDS_PER_WORD,
-                 sizes::CONVSP1_BANDS_PER_CYCLE, READ_PORTS, CONVSP1_CHUNKS, zscore::FRAC, zscore::IN_MAX,
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 0>(din0, cube_words[0], height, width);
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 1>(din1, cube_words[1], height, width);
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 2>(din2, cube_words[2], height, width);
+    read_patch_rows<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, N_READ_PORTS, 3>(din3, cube_words[3], height, width);
+    pixel_buffer<PATCH_SIZE, PATCH_SIZE, N_WORDS_PER_PIXEL, FIRST_KEPT_WORD, BANDS_PER_WORD,
+                 sizes::CONVSP1_B_CHUNK, N_READ_PORTS, CONVSP1_N_CHUNKS, zscore::FRAC, zscore::IN_MAX,
                  zscore::A, zscore::B, sizes::ZSCORE_ON_DSPS>(cube_words, zscores, height, width);
 
     // The spectral stem, 1x1 convs; convsp1 two multiplies per DSP.
-    pointwise_packed<PATCH_SIZE, PATCH_SIZE, PIXELS, MODEL_BANDS, STEM1, sizes::CONVSP1_BANDS_PER_CYCLE,
-                     CONVSP1_FRACS::BIAS_SHIFT, CONVSP1_FRACS::SHIFT, weights::convsp1_weight, weights::convsp1_bias,
+    pointwise_packed<PATCH_SIZE, PATCH_SIZE, PIXELS, MODEL_BANDS, STEM1, sizes::CONVSP1_B_CHUNK,
+                     CONVSP1_FRACS::BIAS_SHIFT, CONVSP1_FRACS::ROUND_BITS, weights::convsp1_weight, weights::convsp1_bias,
                      DSP_PACK_SHIFT>(zscores, convsp1_out, height, width);
-    conv1x1<patch_pixels<PATCH_SIZE, PATCH_SIZE, PIXELS>, STEM1, STEM2, sizes::CONVSP2_OUT_PER_CYCLE, activation::relu,
-            CONVSP2_FRACS::BIAS_SHIFT, CONVSP2_FRACS::SHIFT, weights::convsp2_weight, weights::convsp2_bias,
+    conv1x1<patch_pixels<PATCH_SIZE, PATCH_SIZE, PIXELS>, STEM1, STEM2, sizes::CONVSP2_CHP_OUT, activation::relu,
+            CONVSP2_FRACS::BIAS_SHIFT, CONVSP2_FRACS::ROUND_BITS, weights::convsp2_weight, weights::convsp2_bias,
             sizes::CONVSP2_3_ON_DSPS>(convsp1_out, convsp2_out, height, width);
-    conv1x1<patch_pixels<PATCH_SIZE, PATCH_SIZE, PIXELS>, STEM2, STEM3, sizes::CONVSP3_OUT_PER_CYCLE, activation::relu,
-            CONVSP3_FRACS::BIAS_SHIFT, CONVSP3_FRACS::SHIFT, weights::convsp3_weight, weights::convsp3_bias,
+    conv1x1<patch_pixels<PATCH_SIZE, PATCH_SIZE, PIXELS>, STEM2, STEM3, sizes::CONVSP3_CHP_OUT, activation::relu,
+            CONVSP3_FRACS::BIAS_SHIFT, CONVSP3_FRACS::ROUND_BITS, weights::convsp3_weight, weights::convsp3_bias,
             sizes::CONVSP2_3_ON_DSPS>(convsp2_out, stem_out, height, width);
 
     // The encoder: double1 at 32 x 32, whose output is also the skip; double2 at 16 x 16.
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, STEM3, DOUBLE1,
-                  sizes::DOUBLE1_CONV1::IN_PER_CYCLE, sizes::DOUBLE1_CONV1::OUT_PER_CYCLE, DOUBLE1_CONV1_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE1_CONV1::CHP_IN, sizes::DOUBLE1_CONV1::CHP_OUT, DOUBLE1_CONV1_FRACS::BIAS_SHIFT,
                   weights::double1_block_0_weight, weights::double1_block_0_bias, sizes::DOUBLE1_CONV1::DSP,
-                  activation::relu, DOUBLE1_CONV1_FRACS::SHIFT>(stem_out, double1_relu1, height, width);
+                  activation::relu, DOUBLE1_CONV1_FRACS::ROUND_BITS>(stem_out, double1_relu1, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, DOUBLE1, DOUBLE1,
-                  sizes::DOUBLE1_CONV2::IN_PER_CYCLE, sizes::DOUBLE1_CONV2::OUT_PER_CYCLE, DOUBLE1_CONV2_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE1_CONV2::CHP_IN, sizes::DOUBLE1_CONV2::CHP_OUT, DOUBLE1_CONV2_FRACS::BIAS_SHIFT,
                   weights::double1_block_3_weight, weights::double1_block_3_bias, sizes::DOUBLE1_CONV2::DSP,
-                  activation::relu, DOUBLE1_CONV2_FRACS::SHIFT>(double1_relu1, double1_out, height, width);
+                  activation::relu, DOUBLE1_CONV2_FRACS::ROUND_BITS>(double1_relu1, double1_out, height, width);
     duplicate<PATCH_SIZE, PATCH_SIZE, PIXELS>(double1_out, skip, pool1_in, height, width);
     max_pool<PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, PATCH_SIZE>(pool1_in, pool1_out, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, HALF_PATCH, HALF_PATCH, DOUBLE1, DOUBLE2,
-                  sizes::DOUBLE2_CONV1::IN_PER_CYCLE, sizes::DOUBLE2_CONV1::OUT_PER_CYCLE, DOUBLE2_CONV1_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE2_CONV1::CHP_IN, sizes::DOUBLE2_CONV1::CHP_OUT, DOUBLE2_CONV1_FRACS::BIAS_SHIFT,
                   weights::double2_block_0_weight, weights::double2_block_0_bias, sizes::DOUBLE2_CONV1::DSP,
-                  activation::relu, DOUBLE2_CONV1_FRACS::SHIFT>(pool1_out, double2_relu1, height, width);
+                  activation::relu, DOUBLE2_CONV1_FRACS::ROUND_BITS>(pool1_out, double2_relu1, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, HALF_PATCH, HALF_PATCH, DOUBLE2, DOUBLE2,
-                  sizes::DOUBLE2_CONV2::IN_PER_CYCLE, sizes::DOUBLE2_CONV2::OUT_PER_CYCLE, DOUBLE2_CONV2_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE2_CONV2::CHP_IN, sizes::DOUBLE2_CONV2::CHP_OUT, DOUBLE2_CONV2_FRACS::BIAS_SHIFT,
                   weights::double2_block_3_weight, weights::double2_block_3_bias, sizes::DOUBLE2_CONV2::DSP,
-                  activation::relu, DOUBLE2_CONV2_FRACS::SHIFT>(double2_relu1, double2_out, height, width);
+                  activation::relu, DOUBLE2_CONV2_FRACS::ROUND_BITS>(double2_relu1, double2_out, height, width);
     // Pool to 8 x 8 and upsample back.
     max_pool<PATCH_SIZE, PATCH_SIZE, HALF_PATCH, HALF_PATCH>(double2_out, pool2_out, height, width);
     upsample<PATCH_SIZE, PATCH_SIZE, HALF_PATCH / 2, HALF_PATCH / 2>(pool2_out, pool2_up, height, width);
 
     // The decoder: up1's conv at 16 x 16, double3, upsample to 32 x 32, up2's conv.
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, HALF_PATCH, HALF_PATCH, DOUBLE2, DOUBLE2,
-                  sizes::UP1_CONV::IN_PER_CYCLE, sizes::UP1_CONV::OUT_PER_CYCLE, UP1_FRACS::BIAS_SHIFT,
+                  sizes::UP1_CONV::CHP_IN, sizes::UP1_CONV::CHP_OUT, UP1_FRACS::BIAS_SHIFT,
                   weights::up1_1_weight, weights::up1_1_bias, sizes::UP1_CONV::DSP,
-                  activation::relu, UP1_FRACS::SHIFT>(pool2_up, up1_relu, height, width);
+                  activation::relu, UP1_FRACS::ROUND_BITS>(pool2_up, up1_relu, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, HALF_PATCH, HALF_PATCH, DOUBLE2, DOUBLE3,
-                  sizes::DOUBLE3_CONV1::IN_PER_CYCLE, sizes::DOUBLE3_CONV1::OUT_PER_CYCLE, DOUBLE3_CONV1_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE3_CONV1::CHP_IN, sizes::DOUBLE3_CONV1::CHP_OUT, DOUBLE3_CONV1_FRACS::BIAS_SHIFT,
                   weights::double3_block_0_weight, weights::double3_block_0_bias, sizes::DOUBLE3_CONV1::DSP,
-                  activation::relu, DOUBLE3_CONV1_FRACS::SHIFT>(up1_relu, double3_relu1, height, width);
+                  activation::relu, DOUBLE3_CONV1_FRACS::ROUND_BITS>(up1_relu, double3_relu1, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, HALF_PATCH, HALF_PATCH, DOUBLE3, DOUBLE3,
-                  sizes::DOUBLE3_CONV2::IN_PER_CYCLE, sizes::DOUBLE3_CONV2::OUT_PER_CYCLE, DOUBLE3_CONV2_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE3_CONV2::CHP_IN, sizes::DOUBLE3_CONV2::CHP_OUT, DOUBLE3_CONV2_FRACS::BIAS_SHIFT,
                   weights::double3_block_3_weight, weights::double3_block_3_bias, sizes::DOUBLE3_CONV2::DSP,
-                  activation::relu, DOUBLE3_CONV2_FRACS::SHIFT>(double3_relu1, double3_act, height, width);
+                  activation::relu, DOUBLE3_CONV2_FRACS::ROUND_BITS>(double3_relu1, double3_act, height, width);
     upsample<PATCH_SIZE, PATCH_SIZE, HALF_PATCH, HALF_PATCH>(double3_act, double3_out, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, DOUBLE3, DOUBLE3,
-                  sizes::UP2_CONV::IN_PER_CYCLE, sizes::UP2_CONV::OUT_PER_CYCLE, UP2_FRACS::BIAS_SHIFT,
+                  sizes::UP2_CONV::CHP_IN, sizes::UP2_CONV::CHP_OUT, UP2_FRACS::BIAS_SHIFT,
                   weights::up2_1_weight, weights::up2_1_bias, sizes::UP2_CONV::DSP,
-                  activation::relu, UP2_FRACS::SHIFT>(double3_out, up2_relu, height, width);
+                  activation::relu, UP2_FRACS::ROUND_BITS>(double3_out, up2_relu, height, width);
 
     // The skip joins, then double4 and the final 1x1 conv: the scores.
     concat_pixels<PATCH_SIZE, PATCH_SIZE, PIXELS, DOUBLE3, DOUBLE1>(up2_relu, skip, joined, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, DOUBLE3 + DOUBLE1, DOUBLE4,
-                  sizes::DOUBLE4_CONV1::IN_PER_CYCLE, sizes::DOUBLE4_CONV1::OUT_PER_CYCLE, DOUBLE4_CONV1_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE4_CONV1::CHP_IN, sizes::DOUBLE4_CONV1::CHP_OUT, DOUBLE4_CONV1_FRACS::BIAS_SHIFT,
                   weights::double4_block_0_weight, weights::double4_block_0_bias, sizes::DOUBLE4_CONV1::DSP,
-                  activation::relu, DOUBLE4_CONV1_FRACS::SHIFT>(joined, double4_relu1, height, width);
+                  activation::relu, DOUBLE4_CONV1_FRACS::ROUND_BITS>(joined, double4_relu1, height, width);
     conv3x3_tiled<PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, PATCH_SIZE, DOUBLE4, DOUBLE4,
-                  sizes::DOUBLE4_CONV2::IN_PER_CYCLE, sizes::DOUBLE4_CONV2::OUT_PER_CYCLE, DOUBLE4_CONV2_FRACS::BIAS_SHIFT,
+                  sizes::DOUBLE4_CONV2::CHP_IN, sizes::DOUBLE4_CONV2::CHP_OUT, DOUBLE4_CONV2_FRACS::BIAS_SHIFT,
                   weights::double4_block_3_weight, weights::double4_block_3_bias, sizes::DOUBLE4_CONV2::DSP,
-                  activation::relu, DOUBLE4_CONV2_FRACS::SHIFT>(double4_relu1, double4_out, height, width);
-    conv1x1<patch_pixels<PATCH_SIZE, PATCH_SIZE, PIXELS>, DOUBLE4, CLASSES, sizes::FINAL_OUT_PER_CYCLE, activation::none,
-            FINAL_FRACS::BIAS_SHIFT, FINAL_FRACS::SHIFT, weights::final_weight, weights::final_bias, false>(
+                  activation::relu, DOUBLE4_CONV2_FRACS::ROUND_BITS>(double4_relu1, double4_out, height, width);
+    conv1x1<patch_pixels<PATCH_SIZE, PATCH_SIZE, PIXELS>, DOUBLE4, CLASSES, sizes::FINAL_CHP_OUT, activation::none,
+            FINAL_FRACS::BIAS_SHIFT, FINAL_FRACS::ROUND_BITS, weights::final_weight, weights::final_bias, false>(
         double4_out, scores, height, width);
-    store_scores<PATCH_SIZE, PATCH_SIZE, FINAL_FRACS::SHIFT>(scores, dout, height, width, all_written);
+    store_scores<PATCH_SIZE, PATCH_SIZE, FINAL_FRACS::ROUND_BITS>(scores, dout, height, width, all_written);
 
     count_cycles(all_written, cycles);   // last: C simulation runs the processes in order
 }

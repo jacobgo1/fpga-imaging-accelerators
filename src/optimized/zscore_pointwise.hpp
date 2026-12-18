@@ -13,15 +13,15 @@
 // IN_CHANNELS get weight 0. The 12-bit z-scores are too wide to share a DSP.
 // Each (band lane, output channel) has its own memory: the run-time choice is
 // the address, never the bank. LANE: which pixels (pixel_lane).
-template<int WORDS_PER_PIXEL, int FIRST_KEPT_WORD, int BANDS_PER_WORD, int ZSCORE_SHIFT, int ZSCORE_MAX,
-         const int32_t (&ZSCORE_SCALE)[(WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
-         const int64_t (&ZSCORE_OFFSET)[(WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
+template<int N_WORDS_PER_PIXEL, int FIRST_KEPT_WORD, int BANDS_PER_WORD, int ZSCORE_SHIFT, int ZSCORE_MAX,
+         const int32_t (&ZSCORE_SCALE)[(N_WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
+         const int64_t (&ZSCORE_OFFSET)[(N_WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
          int IN_CHANNELS, int OUT_CHANNELS, int BIAS_SHIFT, int ROUND_BITS, int ACT_MAX,
          const weight_t (&WEIGHT)[OUT_CHANNELS][IN_CHANNELS][1][1], const weight_t (&BIAS)[OUT_CHANNELS],
          bool ZSCORE_DSP, bool DSP, typename LANE, typename WORD_T>
 void zscore_pointwise(hls::stream<WORD_T>& raw, hls::stream<vec_t<uact_t, OUT_CHANNELS> >& out,
                       int height, int width) {
-    constexpr int KEPT_WORDS = WORDS_PER_PIXEL - FIRST_KEPT_WORD;
+    constexpr int KEPT_WORDS = N_WORDS_PER_PIXEL - FIRST_KEPT_WORD;
     constexpr int KEPT_BANDS = KEPT_WORDS * BANDS_PER_WORD;
     int32_t scale[KEPT_WORDS][BANDS_PER_WORD];
     int64_t offset[KEPT_WORDS][BANDS_PER_WORD];
@@ -47,15 +47,15 @@ void zscore_pointwise(hls::stream<WORD_T>& raw, hls::stream<vec_t<uact_t, OUT_CH
     }
 
     const uint32_t pixels = LANE::count(height, width);
-    sum_t sums[OUT_CHANNELS];
-    #pragma HLS ARRAY_PARTITION variable=sums type=complete
-    int word_of_pixel = 0;
-    word: for (uint32_t t = 0; t < pixels * WORDS_PER_PIXEL; t++) {
+    sum_t iterating_sum[OUT_CHANNELS];
+    #pragma HLS ARRAY_PARTITION variable=iterating_sum type=complete
+    int word_in_pixel = 0;
+    word: for (uint32_t t = 0; t < pixels * N_WORDS_PER_PIXEL; t++) {
         #pragma HLS PIPELINE II=1
         const WORD_T word = raw.read();
         vec_t<uact_t, OUT_CHANNELS> activations;
-        if (word_of_pixel >= FIRST_KEPT_WORD) {
-            const int kept_word = word_of_pixel - FIRST_KEPT_WORD;
+        if (word_in_pixel >= FIRST_KEPT_WORD) {
+            const int kept_word = word_in_pixel - FIRST_KEPT_WORD;
             int16_t zscores[BANDS_PER_WORD];
             #pragma HLS ARRAY_PARTITION variable=zscores type=complete
             for (int b = 0; b < BANDS_PER_WORD; b++) {
@@ -70,16 +70,16 @@ void zscore_pointwise(hls::stream<WORD_T>& raw, hls::stream<vec_t<uact_t, OUT_CH
                     #pragma HLS UNROLL
                     part += mul<DSP, sum_t>(zscores[b], weight[kept_word][b][o]);
                 }
-                const sum_t total = (word_of_pixel == FIRST_KEPT_WORD ? bias[o] : sums[o]) + part;
-                sums[o] = total;
+                const sum_t total = (word_in_pixel == FIRST_KEPT_WORD ? bias[o] : iterating_sum[o]) + part;
+                iterating_sum[o] = total;
                 activations.v[o] = requant_relu8<ROUND_BITS, ACT_MAX>(total);
             }
         }
-        if (word_of_pixel == WORDS_PER_PIXEL - 1) {
+        if (word_in_pixel == N_WORDS_PER_PIXEL - 1) {
             out.write(activations);
-            word_of_pixel = 0;
+            word_in_pixel = 0;
         } else {
-            word_of_pixel++;
+            word_in_pixel++;
         }
     }
 }

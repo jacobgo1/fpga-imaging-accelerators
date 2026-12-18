@@ -7,21 +7,21 @@
 // SpecPW-UNet medium on the Zynq-7030 (HYPSO-2) with uint8 activations: the chain of
 // sp_unet_small_opt_u8_zynq7020, sized for 400 DSPs. Bit for bit classify_fixed with
 // act8_fracs('medium') in tools/specpw_unet_model.py. The chain is in the .cpp.
-constexpr int READ_PORTS = 1;   // 30 720 cycles a patch
+constexpr int N_READ_PORTS = 1;   // 30 720 cycles a patch
 // Every process takes at most T = 78 912 cycles a patch; the multipliers of each:
 namespace sizes {
-constexpr int CONVSP1_BANDS_PER_CYCLE = 20;                         // convsp1: 20 bands a chunk, 6 chunks
-constexpr int CONVSP1_PASSES = 12;                                  // ... x 12 passes over its pairs: 73 728 cycles a patch, 20 DSPs
+constexpr int CONVSP1_B_CHUNK = 20;                         // convsp1: 20 bands a chunk, 6 chunks
+constexpr int CONVSP1_N_PASS = 12;                                  // ... x 12 passes over its pairs: 73 728 cycles a patch, 20 DSPs
 constexpr int SKIP_DEPTH = 2048;                                    // the skip FIFO, pixels (room to spare)
 constexpr bool ZSCORE_ON_DSPS = true;                               // the z-score's 4 multipliers on DSPs
-constexpr int CONVSP2_IN_PER_CYCLE = 6, CONVSP2_OUT_PER_CYCLE = 1;  // convsp2 24 -> 16: 4 x 16 = 64 cycles a pixel (65 536), 6 DSPs
+constexpr int CONVSP2_CHP_IN = 6, CONVSP2_CHP_OUT = 1;  // convsp2 24 -> 16: 4 x 16 = 64 cycles a pixel (65 536), 6 DSPs
 constexpr bool CONVSP2_ON_DSPS = true;
-constexpr int CONVSP3_IN_PER_CYCLE = 4, CONVSP3_OUT_PER_CYCLE = 1;  // convsp3 16 -> 12: 4 x 12 = 48 (49 152), 4 DSPs
+constexpr int CONVSP3_CHP_IN = 4, CONVSP3_CHP_OUT = 1;  // convsp3 16 -> 12: 4 x 12 = 48 (49 152), 4 DSPs
 constexpr bool CONVSP3_ON_DSPS = true;
-constexpr int FINAL_IN_PER_CYCLE = 1, FINAL_OUT_PER_CYCLE = 1;      // final 12 -> 3: 12 x 3 = 36 (36 864), 1 DSP
+constexpr int FINAL_CHP_IN = 1, FINAL_CHP_OUT = 1;      // final 12 -> 3: 12 x 3 = 36 (36 864), 1 DSP
 constexpr bool FINAL_ON_DSPS = true;
 // The 3x3 convs, packed: channels, taps x in x out steps a pixel x pixels = cycles a patch,
-// DSPs (KT x PI x PO / 2). DSPs in all: 252 + 20 + 11 + 4 = 287.
+// DSPs (TAPS_PER_STEP x CHP_IN x CHP_OUT / 2). DSPs in all: 252 + 20 + 11 + 4 = 287.
 typedef tiled_ram_layer_size< 6, 2, 3, true> DOUBLE1_CONV1;         // 12 -> 24  3 x  2 x 12 =   72 a pixel  x 1058 =  76 176   18
 typedef tiled_ram_layer_size<12, 2, 3, true> DOUBLE1_CONV2;         // 24 -> 24  3 x  2 x 12 =   72 a pixel  x 1058 =  76 176   36
 typedef tiled_ram_layer_size< 6, 2, 3, true> DOUBLE2_CONV1;         // 24 -> 48  3 x  4 x 24 =  288 a pixel  x  274 =  78 912   18

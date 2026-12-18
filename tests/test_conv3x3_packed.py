@@ -5,7 +5,7 @@ The networks' weights are small, so their testbenches never come near the bound 
 products must stay within: a group of 8 uint8 products (the int8 bound) passed
 sp_unet_small_opt_u8's testbench. Here the weights are the worst case, -128 and 127, and the
 activations near 255, so a group one product too long overflows the low channel. Against a
-plain loop, every sum, with whole groups (IN_PER_CYCLE 4: 36 taps) and a shorter last one
+plain loop, every sum, with whole groups (CHP_IN 4: 36 taps) and a shorter last one
 (1 and 2: 9 and 18 taps), two and four outputs a step; and the unpacked path on uint8.
 conv3x3_tiled_ram the same, packed for the DSP48E1 (16 bits apart: a group is one uint8
 product), a tap or a column of the window a step.

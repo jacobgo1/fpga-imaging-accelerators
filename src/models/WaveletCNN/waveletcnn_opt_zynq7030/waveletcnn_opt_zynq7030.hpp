@@ -19,11 +19,11 @@ constexpr int SUBBAND_LENGTH = (MODEL_BANDS + DWT_TAPS - 1) / 2;
 constexpr int WAVELET_CHANNELS = MODEL_BANDS + 2 * SUBBAND_LENGTH;
 constexpr int MID_CHANNELS = 12;
 constexpr int CLASSES = 3;
-constexpr int READ_PORTS = 4;
+constexpr int N_READ_PORTS = 4;
 constexpr int BANDS_PER_WORD = 4;
 constexpr int DWT_STEPS_PER_CYCLE = 4;
-constexpr int DWT_BANDS_PER_CYCLE = 2 * DWT_STEPS_PER_CYCLE;
-constexpr int DWT_CYCLES_PER_PIXEL = (SUBBAND_LENGTH + DWT_STEPS_PER_CYCLE - 1) / DWT_STEPS_PER_CYCLE;
+constexpr int DWT_B_CHUNK = 2 * DWT_STEPS_PER_CYCLE;
+constexpr int DWT_N_CHUNKS = (SUBBAND_LENGTH + DWT_STEPS_PER_CYCLE - 1) / DWT_STEPS_PER_CYCLE;
 
 constexpr int ZSCORE_FRAC_BITS = 5;             // fraction bits of the int8 z-scores
 constexpr int ACTIVATION_FRAC_BITS = 9;         // ... of the int16 activations
@@ -32,7 +32,7 @@ constexpr int SCORE_FRAC_BITS = 15;             // ... of the scores
 typedef hls::vector<uint16_t, BANDS_PER_WORD> cube_word_t;
 typedef hls::vector<int32_t, 4> score_word_t;   // 3 scores and the class
 
-constexpr int WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
+constexpr int N_WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
 constexpr int FIRST_KEPT_WORD = zscore::FIRST_BAND / BANDS_PER_WORD;
 constexpr bool ZSCORE_ON_DSPS = false;
 

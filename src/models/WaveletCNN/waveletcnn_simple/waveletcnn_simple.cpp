@@ -11,7 +11,7 @@ template<int IN_FRAC, int WEIGHT_FRAC, int BIAS_FRAC, int OUT_FRAC>
 struct fracs {
     static constexpr int SUM = IN_FRAC + WEIGHT_FRAC;
     static constexpr int BIAS_SHIFT = SUM - BIAS_FRAC;
-    static constexpr int SHIFT = SUM - OUT_FRAC;
+    static constexpr int ROUND_BITS = SUM - OUT_FRAC;
 };
 constexpr int DWT_FRAC_BITS = ZSCORE_FRAC_BITS + weights::dwt_spectral_h0_frac;
 static_assert(weights::dwt_spectral_h0_frac == weights::dwt_spectral_h1_frac, "both filters at the same fraction bits");
@@ -19,12 +19,11 @@ typedef fracs<DWT_FRAC_BITS, weights::projection_weight_frac, weights::projectio
 typedef fracs<ACTIVATION_FRAC_BITS, weights::conv_block_0_weight_frac, weights::conv_block_0_bias_frac,
               ACTIVATION_FRAC_BITS> FC;
 typedef fracs<ACTIVATION_FRAC_BITS, weights::seg_head_0_weight_frac, weights::seg_head_0_bias_frac, SCORE_FRAC_BITS> FH;
-constexpr int P = PATCH_SIZE, MID = MID_CHANNELS;
 typedef int16_t act_t;
 
 // Each layer's work a step, the fewest multipliers that keep it within 36 cycles a pixel
 // (~37 000 cycles a patch, ~100 ms an image at 250 MHz):
-//              in -> out   UI   UO   cycles a pixel  multipliers
+//              in -> out   CHP_IN   CHP_OUT   cycles a pixel  multipliers
 // dwt         110 -> 226   2 low and 2 high a step   29   (constant taps: shifts and adds)
 // projection  226 ->  12  113    1        24             113
 // conv 3x3     12 ->  12   12    3        36              36
@@ -43,29 +42,29 @@ void waveletcnn_simple(const cube_word_t* din0, score_word_t* dout, int height, 
 
     // A DATAFLOW loop: each layer a process, so every layer works on a different patch at
     // the same time. The 3x3 conv's input is a map (a ping-pong buffer), the rest streams.
-    const int count = simple::patch_count<P>(height, width);
+    const int count = simple::patch_count<PATCH_SIZE>(height, width);
     patches: for (int p = 0; p < count; p++) {
         #pragma HLS DATAFLOW
-        SIMPLE_MAP simple::word<act_t, MID> projected[P][P];
+        SIMPLE_MAP simple::word<act_t, MID_CHANNELS> projected[PATCH_SIZE][PATCH_SIZE];
         #pragma HLS AGGREGATE variable=projected
         simple::stream<int8_t, MODEL_BANDS> zscores;
         simple::stream<int16_t, WAVELET_CHANNELS> wavelet;   // [x * 2^7, low, high]
-        simple::stream<act_t, MID> activated;
+        simple::stream<act_t, MID_CHANNELS> activated;
         simple::stream<int32_t, CLASSES> scores;
 
-        simple::read_zscore<P, MODEL_BANDS, WORDS_PER_PIXEL, zs::FIRST_BAND / BANDS_PER_WORD, zs::FRAC, zs::IN_MAX,
+        simple::read_zscore<PATCH_SIZE, MODEL_BANDS, N_WORDS_PER_PIXEL, zs::FIRST_BAND / BANDS_PER_WORD, zs::FRAC, zs::IN_MAX,
                             int32_t, zs::A, zs::B>(din0, p, height, width, zscores);
-        simple::dwt<P * P, MODEL_BANDS, DWT_TAPS, 2, weights::dwt_spectral_h0_frac, weights::dwt_spectral_h0,
+        simple::dwt<PATCH_SIZE * PATCH_SIZE, MODEL_BANDS, DWT_TAPS, 2, weights::dwt_spectral_h0_frac, weights::dwt_spectral_h0,
                     weights::dwt_spectral_h1>(zscores, wavelet);
         // The projection: 226 -> 12, no activation, saturated to int16.
-        simple::conv<P, P, WAVELET_CHANNELS, MID, 1, 113, 1, simple::CLAMP16, 0, FP::BIAS_SHIFT, FP::SHIFT, false,
+        simple::conv<PATCH_SIZE, PATCH_SIZE, WAVELET_CHANNELS, MID_CHANNELS, 1, 113, 1, simple::CLAMP16, 0, FP::BIAS_SHIFT, FP::ROUND_BITS, false,
                      weights::projection_weight, weights::projection_bias>(wavelet, projected);
         // conv_block: 3x3, 12 -> 12, LeakyReLU, saturated to int16.
-        simple::conv<P, P, MID, MID, 3, 12, 3, simple::LEAKY_CLAMP16, 0, FC::BIAS_SHIFT, FC::SHIFT, false,
+        simple::conv<PATCH_SIZE, PATCH_SIZE, MID_CHANNELS, MID_CHANNELS, 3, 12, 3, simple::LEAKY_CLAMP16, 0, FC::BIAS_SHIFT, FC::ROUND_BITS, false,
                      weights::conv_block_0_weight, weights::conv_block_0_bias>(projected, activated);
         // seg_head: 1x1, 12 -> 3, LeakyReLU: the scores.
-        simple::conv<P, P, MID, CLASSES, 1, 1, 1, simple::LEAKY, 0, FH::BIAS_SHIFT, FH::SHIFT, false,
+        simple::conv<PATCH_SIZE, PATCH_SIZE, MID_CHANNELS, CLASSES, 1, 1, 1, simple::LEAKY, 0, FH::BIAS_SHIFT, FH::ROUND_BITS, false,
                      weights::seg_head_0_weight, weights::seg_head_0_bias>(activated, scores);
-        simple::write_scores<P, CLASSES>(scores, dout, p, height, width);
+        simple::write_scores<PATCH_SIZE, CLASSES>(scores, dout, p, height, width);
     }
 }

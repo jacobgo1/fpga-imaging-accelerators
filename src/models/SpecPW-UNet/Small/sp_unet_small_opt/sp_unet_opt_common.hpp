@@ -15,16 +15,16 @@ constexpr int STEM3 = sizeof(weights::convsp3_bias);
 constexpr int DOUBLE1 = sizeof(weights::double1_block_0_bias), DOUBLE2 = sizeof(weights::double2_block_0_bias);
 constexpr int DOUBLE3 = sizeof(weights::double3_block_0_bias), DOUBLE4 = sizeof(weights::double4_block_0_bias);
 
-constexpr int WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
+constexpr int N_WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
 constexpr int FIRST_KEPT_WORD = zscore::FIRST_BAND / BANDS_PER_WORD;
-constexpr int CONVSP1_CHUNKS = (MODEL_BANDS + sizes::CONVSP1_BANDS_PER_CYCLE - 1) / sizes::CONVSP1_BANDS_PER_CYCLE;
+constexpr int CONVSP1_N_CHUNKS = (MODEL_BANDS + sizes::CONVSP1_B_CHUNK - 1) / sizes::CONVSP1_B_CHUNK;
 
 // A layer's sums have its input's fraction bits plus its weights'; the bias is
 // shifted up to them, the sums rounded down to the output's.
 template<int IN_FRAC_BITS, int WEIGHT_FRAC_BITS, int BIAS_FRAC_BITS, int OUT_FRAC_BITS>
 struct layer_fracs {
     static constexpr int SUM = IN_FRAC_BITS + WEIGHT_FRAC_BITS;
-    static constexpr int BIAS_SHIFT = SUM - BIAS_FRAC_BITS, SHIFT = SUM - OUT_FRAC_BITS;
+    static constexpr int BIAS_SHIFT = SUM - BIAS_FRAC_BITS, ROUND_BITS = SUM - OUT_FRAC_BITS;
 };
 #define LAYER_FRACS(name, layer, in_frac, out_frac) \
     typedef layer_fracs<in_frac, weights::layer##_weight_frac, weights::layer##_bias_frac, out_frac> name

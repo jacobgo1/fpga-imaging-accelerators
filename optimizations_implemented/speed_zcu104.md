@@ -36,7 +36,7 @@ model) or the reads from DDR (bytes read ÷ time).
 | `sp_unet_large_opt` | 69 977 a patch | **186.14 ms** | 186.62 ms | 69 900 | +0.1 % | logic |
 
 - **Every logic-bound kernel is within 0.32 % of its model.** The four held by their reads get
-  8.2-8.5 GB/s with four 2D read ports (`read_patch_rows_simple`), 12.9 GB/s reading rows end to
+  8.2-8.5 GB/s with four 2D read ports (`read_patch_rows`), 12.9 GB/s reading rows end to
   end (spectralpointwise1d_opt): reading less would help them, more logic would not.
 - **uint8 halves sp_unet medium and large** (exactly 2.00x `_opt`). `sp_unet_small_opt_u8` gains
   1.36x, not the 1.47x predicted: its reads give 8.5 GB/s, not the 9.2 assumed, the same as
@@ -73,6 +73,32 @@ board's count of correct pixels was the PC's `classify_fixed` count exactly on e
   time for 0.04 points less. saldanha is the hardest image for every model (79.4-89.6 %).
 - **justoliunet_opt falls the most** from the aegean capture (97.00 → 90.82 %); its BatchNorm version
   holds better (92.90 %).
+
+## The simple kernels (2026-11-30)
+
+`software/pynq/benchmark.ipynb` (its kernel list cut to the `_simple` kernels) on the same five
+captures; builds of 2026-11-17 and 2026-11-27, design in simple.md. They have no cycle counter, so
+the time is the host timer's (about 0.35 ms over the kernel, as above). The three built at 5 ns run
+at 187.5 MHz, the PS's nearest clock to 200. The model is T at that clock.
+
+| Kernel | MHz | FPGA, host timer | Wall clock | Cycle model | Over the model | `_opt` / simple | DPU / simple |
+|---|---|---|---|---|---|---|---|
+| `spectralpointwise1d_simple` | 250 | **40.71 ms** | 41.04 ms | 39.18 ms (15 a pixel) | +3.9 % | 3.36x | 4.1x |
+| `justounetsimple_simple` | 250 | **49.42 ms** | 49.70 ms | 49.03 ms (18 432 a patch) | +0.8 % | 2.47x | 3.8x |
+| `sp_unet_small_simple` | 250 | **50.03 ms** | 50.31 ms | 49.03 ms (18 432) | +2.0 % | 1.91x | 4.7x |
+| `waveletcnn_simple` | 250 | **98.35 ms** | 98.69 ms | 98.06 ms (36 864) | +0.3 % | 4.50x | – |
+| `sp_unet_medium_simple` | 250 | **112.36 ms** | 112.71 ms | 110.32 ms (41 472) | +1.9 % | 1.21x | 2.4x |
+| `justoliunet_simple` | 187.5 | **167.38 ms** | 167.76 ms | 167.17 ms (48 a pixel) | +0.1 % | 3.56x | – |
+| `justoliunet_bn_simple` | 187.5 | **167.39 ms** | 167.73 ms | 167.17 ms (48) | +0.1 % | 3.56x | – |
+| `sp_unet_large_simple` | 187.5 | **266.44 ms** | 266.80 ms | 261.49 ms (73 728) | +1.9 % | 1.43x | 1.09x |
+
+- **Every run's count of correct pixels is `_opt`'s** (2026-11-13 run), all 40: the simple kernels
+  are bit for bit the optimized ones on the board too, so their accuracy is the table above.
+- **Every simple kernel beats the DPU**, from 4.7x (sp_unet small) to 1.09x (large, at 187.5 MHz;
+  at 250 MHz it would be about 200 ms, 1.46x).
+- **The optimizations are worth 1.2-4.5x:** most where the simple kernel is far from the reads
+  (waveletcnn, the JustoLiuNets, spectralpointwise1d), least for sp_unet medium and large, whose
+  simple kernels already spend as many multipliers per layer.
 
 ## Golden baselines
 
@@ -115,7 +141,7 @@ kernels were older builds; the tables above are the current ones.
 Every kernel on five other captures (trondheim, hawkebay, lakealexandria, saldanha, maputo, each
 598 × 1092 and labelled throughout), from `software/pynq/benchmark.ipynb`, one start an image.
 Builds of 2026-11-04 (the `simple-reader` branch: every 2D kernel reads with
-`read_patch_rows_simple`, the 1D convs are `conv1d`). The board's count of correct pixels is the
+`read_patch_rows`, the 1D convs are `conv1d`). The board's count of correct pixels is the
 PC's `classify_fixed` count exactly on the 13 runs checked (every kernel on trondheim, five on
 hawkebay; the check of the rest stopped, the laptop short of memory). Times are the mean over the images.
 

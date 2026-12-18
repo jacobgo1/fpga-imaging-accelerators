@@ -85,7 +85,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | conv3x3_2mul | 12 356 | 11 754 | 6 | 0 | 864 |
 | conv3x3_tiled × 3 | 5 549 | 11 118 | 0 | 0 | 264 |
 | patch_buffer | 1 505 | 1 271 | 0 | 16 | 32 |
-| read_patch_rows_simple × 4 | 6 915 | 12 587 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 915 | 12 587 | 0 | 0 | 0 |
 | max_pool × 2 | 1 558 | 1 563 | 0 | 0 | 0 |
 | upsample × 2 | 984 | 757 | 0 | 0 | 0 |
 | store_scores | 968 | 1 011 | 0 | 0 | 0 |
@@ -101,7 +101,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 |---|---|---|---|---|---|
 | conv3x3_tiled × 4 | 22 809 | 27 913 | 0 | 0 | 912 |
 | pixel_buffer | 2 218 | 1 819 | 12 | 0 | 36 |
-| read_patch_rows_simple × 4 | 6 931 | 12 579 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 931 | 12 579 | 0 | 0 | 0 |
 | max_pool × 2 | 1 575 | 1 563 | 0 | 0 | 0 |
 | store_scores | 1 028 | 1 011 | 0 | 0 | 0 |
 | upsample × 2 | 977 | 757 | 0 | 0 | 0 |
@@ -133,7 +133,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | conv3x3_tiled | 4 128 | 7 524 | 0 | 0 | 265 |
 | conv1x1 | 622 | 489 | 0 | 0 | 38 |
 | pixel_buffer | 1 295 | 1 070 | 8 | 0 | 32 |
-| read_patch_rows_simple × 4 | 6 892 | 12 587 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 892 | 12 587 | 0 | 0 | 0 |
 | store_scores | 1 036 | 933 | 0 | 0 | 0 |
 | others | 72 | 71 | 0 | 0 | 0 |
 | FIFOs and memories | 2 152 | 2 076 | 0 | 0 | 0 |
@@ -164,7 +164,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 4 570 | 4 408 | 0 | 0 | 193 |
 | conv1x1 × 3 | 2 055 | 2 569 | 0 | 0 | 82 |
 | pixel_buffer | 9 786 | 2 874 | 8 | 0 | 0 |
-| read_patch_rows_simple × 4 | 6 929 | 12 579 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 929 | 12 579 | 0 | 0 | 0 |
 | max_pool × 2 | 2 324 | 2 715 | 0 | 0 | 0 |
 | store_scores | 1 031 | 1 020 | 0 | 0 | 0 |
 | others | 1 939 | 1 448 | 0 | 0 | 0 |
@@ -181,7 +181,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 6 002 | 5 710 | 0 | 0 | 384 |
 | conv1x1 × 3 | 2 040 | 2 150 | 0 | 0 | 80 |
 | pixel_buffer | 9 919 | 2 993 | 16 | 0 | 0 |
-| read_patch_rows_simple × 4 | 6 938 | 12 579 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 938 | 12 579 | 0 | 0 | 0 |
 | store_scores | 1 019 | 909 | 0 | 0 | 0 |
 | max_pool | 991 | 971 | 0 | 0 | 0 |
 | others | 2 498 | 1 752 | 0 | 0 | 0 |
@@ -213,7 +213,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 4 179 | 3 169 | 0 | 0 | 96 |
 | conv1x1 × 3 | 1 549 | 1 969 | 0 | 0 | 55 |
 | pixel_buffer | 9 752 | 2 811 | 8 | 0 | 0 |
-| read_patch_rows_simple × 4 | 6 924 | 12 579 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 924 | 12 579 | 0 | 0 | 0 |
 | max_pool × 2 | 3 805 | 5 019 | 0 | 0 | 0 |
 | store_scores | 1 024 | 1 020 | 0 | 0 | 0 |
 | others | 2 194 | 1 990 | 0 | 0 | 0 |
@@ -230,7 +230,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 4 029 | 2 741 | 0 | 0 | 96 |
 | conv1x1 × 3 | 1 633 | 1 831 | 0 | 0 | 53 |
 | pixel_buffer | 9 740 | 2 811 | 8 | 0 | 0 |
-| read_patch_rows_simple × 4 | 6 952 | 12 579 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 952 | 12 579 | 0 | 0 | 0 |
 | max_pool | 1 566 | 1 739 | 0 | 0 | 0 |
 | others | 3 953 | 3 299 | 0 | 0 | 0 |
 | FIFOs and memories | 8 681 | 3 920 | 8 | 3 | 0 |
@@ -261,7 +261,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 5 345 | 4 083 | 0 | 0 | 128 |
 | conv1x1 × 3 | 1 640 | 2 331 | 0 | 0 | 68 |
 | pixel_buffer | 9 666 | 2 811 | 8 | 0 | 0 |
-| read_patch_rows_simple × 4 | 6 897 | 12 579 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 897 | 12 579 | 0 | 0 | 0 |
 | max_pool × 2 | 4 791 | 6 555 | 0 | 0 | 0 |
 | others | 3 437 | 3 394 | 0 | 0 | 0 |
 | FIFOs and memories | 14 913 | 4 235 | 8 | 8 | 0 |
@@ -277,7 +277,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 5 126 | 3 439 | 0 | 0 | 128 |
 | conv1x1 × 3 | 1 676 | 2 018 | 0 | 0 | 66 |
 | pixel_buffer | 9 721 | 2 810 | 8 | 0 | 0 |
-| read_patch_rows_simple × 4 | 6 920 | 12 579 | 0 | 0 | 0 |
+| read_patch_rows × 4 | 6 920 | 12 579 | 0 | 0 | 0 |
 | max_pool | 1 949 | 2 251 | 0 | 0 | 0 |
 | others | 4 198 | 3 747 | 0 | 0 | 0 |
 | FIFOs and memories | 9 649 | 3 940 | 8 | 4 | 0 |
@@ -412,7 +412,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 |---|---|---|---|---|
 | conv3x3_tiled × 4 | 27 605 | 20 833 | 12 | 378 |
 | pixel_buffer | 6 030 | 2 500 | 12 | 4 |
-| read_patch_rows_simple × 4 | 6 221 | 11 851 | 0 | 0 |
+| read_patch_rows × 4 | 6 221 | 11 851 | 0 | 0 |
 | max_pool × 2 | 1 850 | 1 556 | 0 | 0 |
 | upsample × 2 | 1 090 | 757 | 0 | 0 |
 | store_scores | 993 | 1 039 | 0 | 0 |
@@ -429,7 +429,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | dwt_proj | 3 881 | 2 926 | 0 | 188 |
 | conv3x3_tiled | 2 814 | 5 362 | 0 | 109 |
 | conv1x1 | 642 | 671 | 0 | 37 |
-| read_patch_rows_simple × 4 | 6 255 | 11 851 | 0 | 0 |
+| read_patch_rows × 4 | 6 255 | 11 851 | 0 | 0 |
 | pixel_buffer | 6 122 | 1 780 | 8 | 0 |
 | store_scores | 1 030 | 1 005 | 0 | 0 |
 | others | 0 | 1 | 0 | 0 |
@@ -446,7 +446,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 3 051 | 2 239 | 0 | 64 |
 | conv1x1 × 3 | 2 378 | 1 956 | 0 | 26 |
 | pixel_buffer | 1 055 | 763 | 4 | 8 |
-| read_patch_rows_simple × 2 | 3 161 | 5 931 | 0 | 0 |
+| read_patch_rows × 2 | 3 161 | 5 931 | 0 | 0 |
 | max_pool × 2 | 1 853 | 1 556 | 0 | 0 |
 | upsample × 2 | 1 119 | 724 | 0 | 0 |
 | store_scores | 975 | 914 | 0 | 0 |
@@ -465,7 +465,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | conv1x1 × 3 | 1 850 | 1 829 | 0 | 11 |
 | pixel_buffer | 1 767 | 1 248 | 2.5 | 8 |
 | max_pool × 2 | 2 912 | 2 714 | 0 | 0 |
-| read_patch_rows_simple | 1 581 | 2 968 | 0 | 0 |
+| read_patch_rows | 1 581 | 2 968 | 0 | 0 |
 | upsample × 2 | 1 383 | 978 | 0 | 0 |
 | store_scores | 893 | 914 | 0 | 0 |
 | others | 818 | 437 | 0 | 0 |
@@ -483,7 +483,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | conv1x1 × 3 | 1 787 | 1 834 | 3 | 7 |
 | pixel_buffer | 937 | 562 | 2 | 4 |
 | max_pool × 2 | 3 627 | 3 491 | 0 | 0 |
-| read_patch_rows_simple | 1 582 | 2 968 | 0 | 0 |
+| read_patch_rows | 1 582 | 2 968 | 0 | 0 |
 | upsample × 2 | 1 577 | 1 170 | 0 | 0 |
 | store_scores | 974 | 914 | 0 | 0 |
 | others | 825 | 437 | 0 | 0 |
@@ -577,7 +577,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | Part | LUTs | FFs | BRAM36 | DSPs |
 |---|---|---|---|---|
 | conv3x3_tiled × 4 | 24 499 | 32 424 | 8 | 216 |
-| read_patch_rows_simple × 2 | 3 139 | 5 803 | 0 | 0 |
+| read_patch_rows × 2 | 3 139 | 5 803 | 0 | 0 |
 | pixel_buffer | 2 355 | 1 074 | 4 | 0 |
 | max_pool × 2 | 1 355 | 1 118 | 0 | 0 |
 | store_scores | 1 026 | 918 | 0 | 0 |
@@ -595,7 +595,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | dwt_proj | 2 232 | 1 673 | 0 | 93 |
 | conv3x3_tiled | 2 559 | 4 482 | 0 | 55 |
 | conv1x1 | 592 | 523 | 0 | 37 |
-| read_patch_rows_simple × 2 | 3 165 | 5 803 | 0 | 0 |
+| read_patch_rows × 2 | 3 165 | 5 803 | 0 | 0 |
 | pixel_buffer | 3 104 | 1 079 | 4 | 0 |
 | store_scores | 1 035 | 906 | 0 | 0 |
 | others | 0 | 1 | 0 | 0 |
@@ -612,7 +612,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pointwise_packed | 2 293 | 1 710 | 2 | 40 |
 | conv1x1 × 3 | 1 910 | 1 561 | 0 | 13 |
 | pixel_buffer | 1 884 | 1 063 | 2.5 | 8 |
-| read_patch_rows_simple | 1 585 | 2 904 | 0 | 0 |
+| read_patch_rows | 1 585 | 2 904 | 0 | 0 |
 | max_pool × 2 | 1 280 | 1 118 | 0 | 0 |
 | upsample × 2 | 1 037 | 590 | 0 | 0 |
 | store_scores | 984 | 827 | 0 | 0 |
@@ -631,7 +631,7 @@ kernel's LUTs with no DSP or block RAM are summed into "others".
 | pixel_buffer | 1 873 | 1 063 | 2.5 | 8 |
 | conv1x1 × 3 | 2 075 | 1 938 | 2.5 | 7 |
 | max_pool × 2 | 1 861 | 1 985 | 0 | 0 |
-| read_patch_rows_simple | 1 586 | 2 904 | 0 | 0 |
+| read_patch_rows | 1 586 | 2 904 | 0 | 0 |
 | upsample × 2 | 1 282 | 878 | 0 | 0 |
 | store_scores | 978 | 865 | 0 | 0 |
 | others | 721 | 303 | 0 | 0 |

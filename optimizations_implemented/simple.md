@@ -16,16 +16,18 @@ same integer formats), so the `_opt` testbench checks, `classify.ipynb` and
 `src/simple/layers.hpp`, one function a layer, each a process of the DATAFLOW loop:
 
 - `conv` (and `conv_concat` for the conv after a concat): same-padded 1x1 or 3x3. One
-  pipelined loop over pixel, output chunk, tap and input chunk, II = 1; inside, UI inputs ×
-  UO outputs unrolled (UI × UO multipliers). The taps are not unrolled, so a step reads one
-  input pixel: no 3x3 window, no line buffer. Steps a patch: `H·W·K²·(IN/UI)·(OUT/UO)`.
+  pipelined loop over pixel, output chunk, tap and input chunk, II = 1; inside, `CHP_IN` inputs ×
+  `CHP_OUT` outputs unrolled (`CHP_IN` × `CHP_OUT` multipliers). The taps are not unrolled, so a step reads one
+  input pixel: no 3x3 window, no line buffer. Steps a patch: `H·W·K²·(IN/CHP_IN)·(OUT/CHP_OUT)`.
   An upsampled input is read at (y/2, x/2), so upsampling needs no process.
-  The weights are copied once (on the first patch) into arrays partitioned for the UI × UO
+  The weights are copied once (on the first patch) into arrays partitioned for the `CHP_IN` × `CHP_OUT`
   multipliers.
-- `conv1d` and `dense` (the 1D networks): the same loop on a pixel word that holds the whole
-  spectrum (position × channel): UP positions × UI inputs × UO outputs × all K taps a step.
-  `dense` is `conv1d` with the flatten (channel by channel) in its weights' order.
-- `maxpool2`, `maxpool1d`, `duplicate` (the SpecPW-UNet skip), `dwt` (WaveletCNN's wavelet
+- `conv1d_pool` and `dense` (the 1D networks): the same loop on a pixel word that holds the whole
+  spectrum (position × channel): `N_PPOS` positions × `CHP_IN` inputs × `CHP_OUT` outputs × all K taps a step.
+  `conv1d_pool` max-pools its outputs by 2 before they go out: HLS allows a stream word at
+  most 4096 bits, and conv1's and conv2's whole outputs are 5040 and 4512. `dense` is the same
+  loop with the flatten (channel by channel) in its weights' order.
+- `maxpool2`, `duplicate` (the SpecPW-UNet skip), `dwt` (WaveletCNN's wavelet
   transform along the bands, constant taps, two outputs of each band a step).
 - `read_zscore` / `read_block`: a patch row (or 1D block) from DDR in one burst through one
   128-bit port, z-scored with the generated `zscore_int8.hpp` (2D) or
@@ -69,23 +71,35 @@ The 1D kernels have no maps. The weights (LUTRAM or registers) come on top.
 ## Kernels: predicted
 
 Cycle model: the slowest process, at 250 MHz, 665 patches (or 653 016 pixels) an image.
-Not built yet: the numbers below are predictions until the user's csynth and board runs.
+Measured on the ZCU104 2026-11-30 (`benchmark.ipynb`, five images, the host timer; details in
+speed_zcu104.md). Builds (routed):
 
-| Kernel | T (cycles a patch, or a pixel) | Predicted at 250 MHz | Multipliers (summed) | `_opt` measured | DPU |
-|---|---|---|---|---|---|
-| `spectralpointwise1d_simple` | 15 a pixel (the read: 15 words) | ~39 ms + DDR waits | 204 | 12.1 ms | 168.4 ms |
-| `justoliunet_simple` | 48 a pixel (conv3, conv4) | ~125 ms | 1 222 | 47.0 ms | – |
-| `justoliunet_bn_simple` | 48 a pixel | ~125 ms | 1 222 | – | – |
-| `justounetsimple_simple` | 18 432 (conv1); the read ~15 400 + DDR waits | ~49 ms | 372 | 19.3 ms (`_tiled`) | 188.8 ms |
-| `waveletcnn_simple` | 36 864 (conv_block, head) | ~98 ms + DDR waits | 150 + the DWT's shift-adds | 21.9 ms | – |
-| `sp_unet_small_simple` | 18 432 | ~49 ms | 769 | 26.2 ms | 233.6 ms |
-| `sp_unet_medium_simple` | 41 472 | ~110 ms | 1 041 | 93.1 ms | 267.9 ms |
-| `sp_unet_large_simple` | 73 728 | ~196 ms | 964 | 186.1 ms | 291.5 ms |
+| Kernel | Build | Routed WNS |
+|---|---|---|
+| `spectralpointwise1d_simple` | bitstream, PYNQ zip | +0.097 ns |
+| `justounetsimple_simple` | bitstream, PYNQ zip | +0.072 ns |
+| `waveletcnn_simple` | bitstream, PYNQ zip | +0.171 ns |
+| `sp_unet_small_simple` | bitstream, PYNQ zip | +0.062 ns |
+| `sp_unet_medium_simple` | bitstream, PYNQ zip | +0.020 ns |
+| `sp_unet_large_simple` | 2026-11-27 at 5 ns (runs at 187.5 MHz): bitstream, PYNQ zip | +0.126 ns (250 MHz missed by 0.639 ns) |
+| `justoliunet_simple` | 2026-11-27 at 5 ns (runs at 187.5 MHz): bitstream, PYNQ zip | +0.062 ns |
+| `justoliunet_bn_simple` | 2026-11-27 at 5 ns (runs at 187.5 MHz): bitstream, PYNQ zip | +0.010 ns |
+
+| Kernel | T (cycles a patch, or a pixel) | Predicted at 250 MHz | Multipliers (summed) | Measured (MHz) | `_opt` measured | DPU |
+|---|---|---|---|---|---|---|
+| `spectralpointwise1d_simple` | 15 a pixel (the read: 15 words) | ~39 ms + DDR waits | 204 | **40.7 ms** (250) | 12.1 ms | 168.4 ms |
+| `justoliunet_simple` | 48 a pixel (conv3, conv4) | ~125 ms | 1 222 | **167.4 ms** (187.5) | 47.0 ms | – |
+| `justoliunet_bn_simple` | 48 a pixel | ~125 ms | 1 222 | **167.4 ms** (187.5) | 47.0 ms | – |
+| `justounetsimple_simple` | 18 432 (conv1); the read ~15 400 + DDR waits | ~49 ms | 372 | **49.4 ms** (250) | 19.3 ms (`_tiled`) | 188.8 ms |
+| `waveletcnn_simple` | 36 864 (conv_block, head) | ~98 ms + DDR waits | 150 + the DWT's shift-adds | **98.4 ms** (250) | 21.9 ms | – |
+| `sp_unet_small_simple` | 18 432 | ~49 ms | 769 | **50.0 ms** (250) | 26.2 ms | 233.6 ms |
+| `sp_unet_medium_simple` | 41 472 | ~110 ms | 1 041 | **112.4 ms** (250) | 93.1 ms | 267.9 ms |
+| `sp_unet_large_simple` | 73 728 | ~196 ms | 964 | **266.4 ms** (187.5) | 186.1 ms | 291.5 ms |
 
 The multipliers are an upper bound on DSPs: HLS makes small constant weights into LUT
 shift-adds, so the csynth report's DSP count will be lower.
 
-The per-layer tables (UI, UO, cycles, multipliers) are in each kernel's `.cpp` (JustoLiuNet's in
+The per-layer tables (`CHP_IN`, `CHP_OUT`, cycles, multipliers) are in each kernel's `.cpp` (JustoLiuNet's in
 `justoliunet_simple_chain.hpp`); each layer has the fewest multipliers that keep it within the
 kernel's budget (SpecPW-UNet: 20 000, 45 000, 75 000 cycles a patch; JustoLiuNet 48 cycles a
 pixel; WaveletCNN 36).
@@ -106,7 +120,7 @@ pixel; WaveletCNN 36).
 
 `scripts/test.sh K` for each: bit-exact against the `_opt` checks. Mutation-tested (each bug
 caught by at least one kernel's test): conv1d tap order and position chunk, the dense layer's
-flatten order, `maxpool1d`'s pairs, `maxpool2`'s pairs and its even rows, the DWT's padding and
+flatten order, `maxpool2`'s pairs and its even rows, the DWT's padding and
 low / high order, the LeakyReLU's rounding, a stream read more than once a pixel, the input and
 output chunks' places, the edge pixel, a band's place in the read. Not caught by the checks (the
 code is right; the tests cannot see it): the int16 saturation's lower bound (the test data never
@@ -122,3 +136,13 @@ write the testbench does not detect).
   `justoliunet_simple`, `justoliunet_bn_simple` (conv1d / dense on whole-spectrum pixel words) and
   `waveletcnn_simple` (`dwt`), so all eight networks have one. All bit-exact in C++, mutation-tested.
   Not built yet.
+- 2026-11-27: the 2026-11-17 builds: five kernels routed at 250 MHz; large missed by 0.64 ns
+  (rebuilding at 5 ns); the JustoLiuNets failed csynth, conv1's and conv2's output words being
+  wider than HLS's 4096 bits. `conv1d` and `maxpool1d` became `conv1d_pool` (each conv pools
+  before it writes), so no word is over 2 496 bits. Bit-exact in C++; the pooling's pairs
+  mutation-tested.
+- 2026-11-30: large and both JustoLiuNets routed at 5 ns (WNS +0.126 / +0.062 / +0.010 ns), so all
+  eight have PYNQ zips. All eight measured on the ZCU104 (five images): each within 0.1-3.9 % of T
+  at its clock (the 5 ns builds run at 187.5 MHz, the nearest the PS gives), and each run's count of
+  correct pixels the same as `_opt`'s on 2026-11-13, all 40.
+- 2026-12-18: the code's names matched to the thesis report (no change to what is computed): per-step channels `CHP_IN` / `CHP_OUT` (were `PI` / `PO`, `*_IN_PER_CYCLE` / `*_OUT_PER_CYCLE`, the simple kernels' `UI` / `UO`), groups `G_IN` / `G_OUT`, `B_CHUNK` / `N_CHUNKS` / `N_PASS`, `N_PPOS` / `N_OUTPOS`, `N_READ_PORTS`, `N_WORDS_PER_PIXEL`, `ROUND_BITS` (was `SHIFT` / `OUTPUT_SHIFT`), `iterating_sum`, `line_buffer`, `PACK_GROUP`, `TAPS_PER_STEP` (was `KT`); the pixel buffer's strips are row groups; `read_patch_rows_simple` is now `read_patch_rows` (the old one, unused, deleted).

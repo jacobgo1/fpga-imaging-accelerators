@@ -29,9 +29,9 @@ struct pixel_lane {
     }
 };
 
-// DDR to stream: blocks PORT, PORT + READ_PORTS, ... of BLOCK pixels, one burst a
+// DDR to stream: blocks PORT, PORT + N_READ_PORTS, ... of BLOCK pixels, one burst a
 // block, requested BURSTS_AHEAD blocks ahead of the reading.
-template<int WORDS_PER_PIXEL, int BLOCK, int READ_PORTS, int PORT, int BURSTS_AHEAD = 2, typename WORD_T>
+template<int N_WORDS_PER_PIXEL, int BLOCK, int N_READ_PORTS, int PORT, int BURSTS_AHEAD = 2, typename WORD_T>
 void read_pixels(hls::burst_maxi<WORD_T> din, hls::stream<WORD_T>& out, int height, int width) {
     const uint32_t pixels = pixel_count(height, width);
     const uint32_t blocks = (pixels + BLOCK - 1) / BLOCK;
@@ -40,19 +40,19 @@ void read_pixels(hls::burst_maxi<WORD_T> din, hls::stream<WORD_T>& out, int heig
         if (next_request < blocks) {
             const uint32_t length = pixels - next_request * BLOCK < (uint32_t)BLOCK ? pixels - next_request * BLOCK
                                                                                     : (uint32_t)BLOCK;
-            din.read_request(next_request * BLOCK * WORDS_PER_PIXEL, length * WORDS_PER_PIXEL);
-            next_request += READ_PORTS;
+            din.read_request(next_request * BLOCK * N_WORDS_PER_PIXEL, length * N_WORDS_PER_PIXEL);
+            next_request += N_READ_PORTS;
         }
     }
-    block: for (uint32_t b = PORT; b < blocks; b += READ_PORTS) {
+    block: for (uint32_t b = PORT; b < blocks; b += N_READ_PORTS) {
         if (next_request < blocks) {
             const uint32_t length = pixels - next_request * BLOCK < (uint32_t)BLOCK ? pixels - next_request * BLOCK
                                                                                     : (uint32_t)BLOCK;
-            din.read_request(next_request * BLOCK * WORDS_PER_PIXEL, length * WORDS_PER_PIXEL);
-            next_request += READ_PORTS;
+            din.read_request(next_request * BLOCK * N_WORDS_PER_PIXEL, length * N_WORDS_PER_PIXEL);
+            next_request += N_READ_PORTS;
         }
         const uint32_t length = pixels - b * BLOCK < (uint32_t)BLOCK ? pixels - b * BLOCK : (uint32_t)BLOCK;
-        take: for (uint32_t k = 0; k < length * WORDS_PER_PIXEL; k++) {
+        take: for (uint32_t k = 0; k < length * N_WORDS_PER_PIXEL; k++) {
             #pragma HLS PIPELINE II=1
             out.write(din.read());
         }
@@ -75,15 +75,15 @@ struct map_t {
 
 // The readers' words to each pixel's z-scored spectrum, in pixel order, one word
 // a cycle. The spectrum is shifted in a word at a time, so every index is a constant.
-template<int WORDS_PER_PIXEL, int FIRST_KEPT_WORD, int BANDS_PER_WORD, int BLOCK, int READ_PORTS,
+template<int N_WORDS_PER_PIXEL, int FIRST_KEPT_WORD, int BANDS_PER_WORD, int BLOCK, int N_READ_PORTS,
          int ZSCORE_SHIFT, int ZSCORE_MAX,
-         const int32_t (&ZSCORE_SCALE)[(WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
-         const int64_t (&ZSCORE_OFFSET)[(WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
+         const int32_t (&ZSCORE_SCALE)[(N_WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
+         const int64_t (&ZSCORE_OFFSET)[(N_WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD],
          bool DSP, typename WORD_T>
-void zscore_pixels(hls::stream<WORD_T> raw[READ_PORTS],
-                   hls::stream<map_t<int16_t, (WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD, 1> >& out,
+void zscore_pixels(hls::stream<WORD_T> raw[N_READ_PORTS],
+                   hls::stream<map_t<int16_t, (N_WORDS_PER_PIXEL - FIRST_KEPT_WORD) * BANDS_PER_WORD, 1> >& out,
                    int height, int width) {
-    constexpr int KEPT_WORDS = WORDS_PER_PIXEL - FIRST_KEPT_WORD;
+    constexpr int KEPT_WORDS = N_WORDS_PER_PIXEL - FIRST_KEPT_WORD;
     constexpr int KEPT_BANDS = KEPT_WORDS * BANDS_PER_WORD;
     int32_t scale[KEPT_WORDS][BANDS_PER_WORD];
     int64_t offset[KEPT_WORDS][BANDS_PER_WORD];
@@ -98,16 +98,16 @@ void zscore_pixels(hls::stream<WORD_T> raw[READ_PORTS],
     const uint32_t pixels = pixel_count(height, width);
     map_t<int16_t, KEPT_BANDS, 1> spectrum;
     #pragma HLS ARRAY_PARTITION variable=spectrum.v type=complete dim=0
-    int word_of_pixel = 0, pixel_of_block = 0, port = 0;
-    word: for (uint32_t t = 0; t < pixels * WORDS_PER_PIXEL; t++) {
+    int word_in_pixel = 0, pixel_of_block = 0, port = 0;
+    word: for (uint32_t t = 0; t < pixels * N_WORDS_PER_PIXEL; t++) {
         #pragma HLS PIPELINE II=1
         WORD_T word;
-        for (int r = 0; r < READ_PORTS; r++) {
+        for (int r = 0; r < N_READ_PORTS; r++) {
             #pragma HLS UNROLL
             if (port == r) word = raw[r].read();
         }
-        if (word_of_pixel >= FIRST_KEPT_WORD) {
-            const int kept_word = word_of_pixel - FIRST_KEPT_WORD;
+        if (word_in_pixel >= FIRST_KEPT_WORD) {
+            const int kept_word = word_in_pixel - FIRST_KEPT_WORD;
             for (int b = 0; b < KEPT_BANDS - BANDS_PER_WORD; b++) {
                 #pragma HLS UNROLL
                 spectrum.v[b][0] = spectrum.v[b + BANDS_PER_WORD][0];
@@ -118,13 +118,13 @@ void zscore_pixels(hls::stream<WORD_T> raw[READ_PORTS],
                     word[b], scale[kept_word][b], offset[kept_word][b]);
             }
         }
-        if (word_of_pixel == WORDS_PER_PIXEL - 1) {
+        if (word_in_pixel == N_WORDS_PER_PIXEL - 1) {
             out.write(spectrum);
-            word_of_pixel = 0;
-            if (pixel_of_block == BLOCK - 1) { pixel_of_block = 0; port = port == READ_PORTS - 1 ? 0 : port + 1; }
+            word_in_pixel = 0;
+            if (pixel_of_block == BLOCK - 1) { pixel_of_block = 0; port = port == N_READ_PORTS - 1 ? 0 : port + 1; }
             else pixel_of_block++;
         } else {
-            word_of_pixel++;
+            word_in_pixel++;
         }
     }
 }

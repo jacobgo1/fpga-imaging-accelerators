@@ -1,0 +1,160 @@
+% Method section: how the predicted cycles of the optimized kernels are obtained, in symbols,
+% so the same formulas hold for every board and kernel (the numbers go in the results).
+% From the loop counts of the modules in src/optimized/ (read_patch_rows, pixel_buffer,
+% pointwise_packed, conv1x1, conv3x3_tiled, conv3x3_tiled_ram, max_pool, upsample, duplicate,
+% concat_pixels, store_scores, dwt_proj, conv1d).
+% Needs \usepackage{float}, \usepackage{amsmath} and the report's \hrow macro.
+
+\subsection{Cycle Model}
+\label{sec:perf-model}
+
+Every optimized kernel is a DATAFLOW chain: each layer, read port, buffer, pool and store is its
+own hardware process, and the processes are connected by FIFOs. All processes work at the same
+time, each on its own patch (2D networks) or pixel (1D networks), and every inner loop is
+pipelined with an initiation interval of one, so a process does one loop iteration every clock
+cycle. The cycles a process needs for one patch, $C_p$, are therefore the number of iterations
+its loop makes for that patch, and since the processes overlap, the slowest one sets the pace of
+the whole kernel:
+\begin{equation}
+  T = \max_{p} \, C_p ,
+  \qquad
+  t_\text{image} = \frac{(N_\text{patch} + 1)\, T}{f_\text{clk}} ,
+\end{equation}
+where $N_\text{patch}$ is the number of patches in the image and the $+1$ is the first patch's way
+through the chain. The model assumes DDR delivers one word to every read port each cycle; whether
+it does is tested by the measurements. Table~\ref{tab:cycle-model-symbols} lists the symbols.
+
+\begin{table}[H]
+  \centering
+  \caption{Symbols of the cycle model}
+  \label{tab:cycle-model-symbols}
+  \begin{tabular}{|c|c|}
+    \hline
+    \hrow \textbf{Symbol} & \textbf{Meaning} \\
+    \hline
+    $H_p,\ W_p$ & patch height and width (pixels) \\
+    $H,\ W$ & height and width of the map a layer works on \\
+    $N_\text{port}$ & read ports (AXI master ports reading the cube) \\
+    $B_\text{cube}$ & bands a pixel in the raw cube \\
+    $B_\text{model}$ & bands the network uses (after the band drop) \\
+    $b$ & bits a band in the raw cube \\
+    $w$ & bits a read port word \\
+    $N_\text{wpp} = B_\text{cube}\, b / w$ & words a pixel \\
+    $B_\text{cyc}$ & bands the first layer takes a cycle \\
+    $K = \lceil B_\text{model} / B_\text{cyc} \rceil$ & band chunks a pixel \\
+    $C_\text{in},\ C_\text{out}$ & input and output channels of a layer \\
+    $P_I,\ P_O$ & input and output channels a layer handles a cycle \\
+    $\tau$ & taps of the $3 \times 3$ window used a cycle (9, 3 or 1) \\
+    $N_\text{pass}$ & passes over the output channels of the first $1 \times 1$ layer \\
+    $N_\text{lane}$ & copies of a 1D network, one per read port \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\subsubsection{Reading the cube}
+
+A pixel of the raw cube is $N_\text{wpp}$ port words. Read port $i$ reads patch rows
+$i,\ i + N_\text{port},\ i + 2N_\text{port}, \dots$, one word a cycle, so it reads
+$H_p / N_\text{port}$ rows of $W_p$ pixels:
+\begin{equation}
+  C_\text{read} = \frac{H_p}{N_\text{port}} \cdot W_p \cdot N_\text{wpp}.
+\end{equation}
+The ports run side by side, so this is also the time the whole patch takes to arrive. The dropped
+bands are read too, since each row is one burst of consecutive addresses.
+
+\subsubsection{Pixel buffer (band drop and z-score)}
+
+The readers deliver rows, but the first layer wants all bands of a pixel before the next pixel.
+The pixel buffer holds a strip of $N_\text{port}$ rows, one from each port, ping-pong: in the same
+loop it fills the next strip ($W_p N_\text{wpp}$ words from each port) and sends the current
+strip out, z-scored, as $K$ chunks of $B_\text{cyc}$ bands a pixel. A strip takes the longer of
+the two, and a patch has $H_p / N_\text{port}$ strips:
+\begin{equation}
+  C_\text{pbuf} = \frac{H_p}{N_\text{port}} \cdot \max\left( W_p N_\text{wpp},\; N_\text{port} W_p K \right).
+\end{equation}
+When the sending is the longer, the reads are hidden behind it and never set $T$.
+
+\subsubsection{1$\times$1 convolutions}
+
+The first $1 \times 1$ layer takes one chunk of $B_\text{cyc}$ bands a cycle, in $N_\text{pass}$
+passes over its output channels (one, unless the chip is short of DSPs):
+\begin{equation}
+  C_{1\times1,\text{first}} = H_p W_p \cdot K \cdot N_\text{pass}.
+\end{equation}
+The other $1 \times 1$ layers take $P_I$ inputs times $P_O$ outputs a cycle:
+\begin{equation}
+  C_{1\times1} = H W \cdot \left\lceil \frac{C_\text{in}}{P_I} \right\rceil \cdot \frac{C_\text{out}}{P_O}.
+\end{equation}
+
+\subsubsection{3$\times$3 convolutions}
+
+The pixels stream in raster order and the last rows are kept on chip. The output at $(y, x)$
+needs the input at $(y+1, x+1)$, so the window's centre trails the input by a lag of $L$ pixel
+slots, and the loop runs $L$ slots past the last input to finish the bottom row: $L = W + 1$ with
+the window in registers (\texttt{conv3x3\_tiled}), $L = W + 2$ with the window in row memories
+(\texttt{conv3x3\_tiled\_ram}). A step uses $\tau$ taps of the window for $P_I$ inputs and $P_O$
+outputs, $\tau P_I P_O$ multipliers ($\tau = 9$ for the whole window, 3 for a window column, 1 for
+a single tap), so
+\begin{equation}
+  C_{3\times3} = \left( H W + L \right) \cdot \left\lceil \frac{C_\text{in}}{P_I} \right\rceil \cdot \frac{C_\text{out}}{P_O} \cdot \frac{9}{\tau}.
+\end{equation}
+A first layer of many bands takes its input as the pixel buffer's $K$ chunks, so
+$\lceil C_\text{in} / P_I \rceil = K$. $P_I$, $P_O$ and $\tau$ of each layer are chosen so that
+every convolution lands at or just under the same $T$ with as few DSPs as that allows.
+
+\subsubsection{Max pool, upsample, duplicate, concat and store}
+
+These move one pixel, all its channels in one word, a cycle, and do no multiplications. With
+$H \times W$ the map each one reads:
+\begin{align}
+  C_\text{pool} &= H W
+    && \text{every input pixel once; a pooled pixel leaves with its $2 \times 2$ block's last value,} \\
+  C_\text{up} &= H \left( W + 4W \right) = 5 H W
+    && \text{each row read ($W$), then sent twice with every pixel twice ($4W$),} \\
+  C_\text{dup} = C_\text{cat} = C_\text{store} &= H_p W_p
+    && \text{one pixel of the full-size map a cycle.}
+\end{align}
+
+\subsubsection{Fused DWT and projection (WaveletCNN)}
+
+A Daubechies DWT with $N_\text{tap}$ taps gives two subbands of
+$S = (B_\text{model} + N_\text{tap} - 1) / 2$ coefficients a pixel. The fused DWT and $1 \times 1$
+projection computes $D$ of those $S$ steps a cycle, taking $2D$ bands in, so
+\begin{equation}
+  C_\text{dwt} = H_p W_p \left\lceil \frac{S}{D} \right\rceil ,
+\end{equation}
+and the pixel buffer sends $K = \lceil S / D \rceil$ chunks of $B_\text{cyc} = 2D$ bands to match.
+
+\subsubsection{1D networks}
+
+A 1D network classifies each pixel from its own spectrum, so the image is one stream of pixels and
+$C_p$ is counted per pixel. The read ports take alternate blocks of pixels, and the z-score takes
+a pixel's words one a cycle:
+\begin{equation}
+  C_\text{read} = \frac{N_\text{wpp}}{N_\text{port}}, \qquad C_\text{z} = N_\text{wpp}.
+\end{equation}
+A 1D conv with kernel length $k$ computes $\mathit{POS}$ output positions, $\mathit{OCP}$ output
+channels and $\mathit{FP}$ of its $k\, C_\text{in}$ taps a cycle, over the $P$ positions the
+network uses (a pool drops an odd last position):
+\begin{equation}
+  C_\text{conv1d} = \left\lceil \frac{P}{\mathit{POS}} \right\rceil \cdot \frac{C_\text{out}}{\mathit{OCP}} \cdot \frac{k\, C_\text{in}}{\mathit{FP}},
+  \qquad
+  C_\text{dense} = \frac{C_\text{in}\, C_\text{out}}{m_\text{dense}},
+\end{equation}
+with $m_\text{dense}$ the dense layer's multipliers. The window process in front of each conv and
+the pool after it take one cycle per group of $\mathit{POS}$ positions, $\lceil P / \mathit{POS} \rceil$.
+
+A network small enough to wait for its memory is instead copied $N_\text{lane} = N_\text{port}$
+times, each copy with its own read port and every $N_\text{lane}$-th block of pixels. A lane's
+first layer takes the $N_\text{wpp}$ words of a pixel one a cycle as they arrive, so
+\begin{equation}
+  T = \frac{\max_{p \,\in\, \text{lane}} C_p}{N_\text{lane}} , \qquad \max_{p \,\in\, \text{lane}} C_p \ge N_\text{wpp}.
+\end{equation}
+
+\subsubsection{Model against measurement}
+
+The formulas above count the loop iterations alone. A pipelined loop also needs a few cycles to
+finish one patch and start the next (its pipeline depth), so the measured $T$ of a kernel limited
+by its logic is expected a few cycles above the formula. A kernel whose reads need more than
+DDR delivers, $N_\text{wpp}\, w / 8$ bytes a pixel every $T / (H_p W_p)$ cycles (2D) or every $T$
+cycles (1D), is limited by memory instead and will be measured above $T$ by the shortfall.

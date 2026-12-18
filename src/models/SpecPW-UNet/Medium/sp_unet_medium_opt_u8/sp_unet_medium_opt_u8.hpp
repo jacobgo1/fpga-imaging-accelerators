@@ -9,14 +9,14 @@
 // classify_fixed with act8_fracs('medium') in tools/specpw_unet_model.py. The chain is in the .cpp.
 // Every process takes at most T = 17 472 cycles a patch; the multipliers of each:
 namespace sizes {
-constexpr int CONVSP1_BANDS_PER_CYCLE = 8;     // convsp1: 8 bands a cycle, 14 cycles a pixel (14 336), 96 DSPs
+constexpr int CONVSP1_B_CHUNK = 8;     // convsp1: 8 bands a cycle, 14 cycles a pixel (14 336), 96 DSPs
 constexpr bool ZSCORE_ON_DSPS = false;          // the z-score's 32 multipliers in LUTs: the DSPs are for the convs
 constexpr bool CONVSP2_3_ON_DSPS = true;        // convsp2 and convsp3 on DSPs
-constexpr int CONVSP2_OUT_PER_CYCLE = 1;        // convsp2 24 -> 16: 16 cycles a pixel (16 384), 24 DSPs
-constexpr int CONVSP3_OUT_PER_CYCLE = 1;        // convsp3 16 -> 12: 12 (12 288), 16 DSPs
-constexpr int FINAL_OUT_PER_CYCLE = 1;          // final 12 -> 3: 3 (3 072), 12 in LUTs
+constexpr int CONVSP2_CHP_OUT = 1;        // convsp2 24 -> 16: 16 cycles a pixel (16 384), 24 DSPs
+constexpr int CONVSP3_CHP_OUT = 1;        // convsp3 16 -> 12: 12 (12 288), 16 DSPs
+constexpr int FINAL_CHP_OUT = 1;          // final 12 -> 3: 3 (3 072), 12 in LUTs
 // The 3x3 convs, packed: channels, cycles a pixel x pixels (+ a row) = cycles a patch,
-// DSPs (PO / 2 x PI x 9). DSPs in all: 1161 + 96 + 40 = 1297.
+// DSPs (CHP_OUT / 2 x CHP_IN x 9). DSPs in all: 1161 + 96 + 40 = 1297.
 typedef layer_size< 3, 6, true> DOUBLE1_CONV1;  // 12 -> 24   4 x 4 = 16     x 1 057 = 16 912     81
 typedef layer_size< 6, 6, true> DOUBLE1_CONV2;  // 24 -> 24   4 x 4 = 16     x 1 057 = 16 912    162
 typedef layer_size< 3, 6, true> DOUBLE2_CONV1;  // 24 -> 48   8 x 8 = 64     x 273 = 17 472       81

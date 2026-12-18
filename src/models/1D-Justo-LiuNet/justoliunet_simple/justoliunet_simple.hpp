@@ -12,7 +12,7 @@
 
 constexpr int CUBE_BANDS = 120;
 constexpr int BANDS_PER_WORD = 8;
-constexpr int WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
+constexpr int N_WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
 constexpr int MODEL_BANDS = 110;   // raw bands 8-117
 constexpr int KERNEL_SIZE = 6;
 constexpr int CLASSES = 3;

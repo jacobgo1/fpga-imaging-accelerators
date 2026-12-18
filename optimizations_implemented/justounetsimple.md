@@ -39,9 +39,9 @@ All optimized kernels give the same answers bit for bit (`classify_fixed` in
 | Preprocessing in hardware: band drop + integer z-score (int8, 5 fraction bits) | ✓ | ✓ | ✓ |
 | Fixed point: int8 weights, int8 into conv1, int16 activations, int32 sums | ✓ | ✓ | ✓ |
 | DATAFLOW, layers fused; maps never leave the chip | ✓ | ✓ | ✓ |
-| Ping-pong patch buffer: fill patch k+1 while conv1 reads patch k (`justounetsimple_opt`); else a strip buffer (`pixel_buffer`, `_tiled` and since 2026-11-06 the 7030 and 7020) | UltraRAM / strip | strip (BRAM) | strip (BRAM) |
+| Ping-pong patch buffer: fill patch k+1 while conv1 reads patch k (`justounetsimple_opt`); else a pixel buffer (`pixel_buffer`, `_tiled` and since 2026-11-06 the 7030 and 7020) | UltraRAM / pixel buffer | pixel buffer (BRAM) | pixel buffer (BRAM) |
 | Read ports, each every n-th patch row | 4 × 128 bit | 4 × 64 bit (writer shares HP3) | 2 × 64 bit |
-| Read bursts requested ahead (`read_patch_rows`, `burst_maxi`); else one burst a row from a plain pointer (`read_patch_rows_simple`) | plain pointer (on trial, 2026-11-03) | ✓ (2 in flight) | ✓ (2 in flight) |
+| Read bursts requested ahead (`read_patch_rows`, `burst_maxi`); else one burst a row from a plain pointer (`read_patch_rows`) | plain pointer (on trial, 2026-11-03) | ✓ (2 in flight) | ✓ (2 in flight) |
 | Line buffers + 3×3 shift-register window (`conv3x3_tiled_patch`; conv1 `conv3x3_2mul` in `justounetsimple_opt`, `conv3x3_tiled` with a pixel in chunks elsewhere) | ✓ | ✓ | ✓ |
 | conv1: P1 bands a cycle, band chunks accumulated | 32 (`_tiled` 24) | 12 | 8 |
 | Two multiplies per DSP in conv1 | ✓ (DSP48E2, groups of 8) | ✓ (DSP48E1, groups of 2) | ✓ (DSP48E1, groups of 2) |
@@ -62,7 +62,7 @@ slowest stage sets the pace, T cycles per patch.
 | Stage | ZCU104 | 7030 | 7020 |
 |---|---|---|---|
 | read (per port) | 3 840 | 7 680 | **15 360** |
-| patch_buffer (ZCU104 `_opt`); strip buffer (7030, 7020, since 2026-11-06) | 4 096 | 10 240 | 15 360 |
+| patch_buffer (ZCU104 `_opt`); pixel buffer (7030, 7020, since 2026-11-06) | 4 096 | 10 240 | 15 360 |
 | conv1 | **4 129** | **10 570** (10 273 before 2026-11-06) | 14 798 (14 369) |
 | conv2 / conv3 / conv4 | 3 276 / 1 638 / 3 171 | 9 216 each | 9 216 each |
 | pool, upsample, store (ZCU104: one process each, the ReLU in its conv) | ≤ 1 280 | small | small |
@@ -78,18 +78,18 @@ bands would need 432. Utilization of conv1's multipliers: u = 6.08 M / (T × 6 �
 `justounetsimple_opt` with conv1 and what feeds it changed. `conv3x3_2mul` goes over a patch once
 per band chunk, so the whole 32 × 32 × 110 patch must wait in the ping-pong patch buffer (UltraRAM).
 `conv3x3_tiled`, given a stream of 24-band chunks, takes a pixel's bands as 5 chunks of 24, one a step, in raster order, so a
-strip buffer (`pixel_buffer`, as SpecPW-UNet's: one strip of 4 rows, ping-pong, BRAM) is enough; its
+pixel buffer (`pixel_buffer`, as SpecPW-UNet's: one row group of 4 rows, ping-pong, BRAM) is enough; its
 line buffers hold 2 rows × 32 × 120 int8. The same arithmetic, so the same answers bit for bit
 (the same testbench checks; `tests/test_justounetsimple.py`).
 
 | | `justounetsimple_opt` | `justounetsimple_opt_tiled` |
 |---|---|---|
-| In front of conv1 | `patch_buffer`: a whole patch, ping-pong, UltraRAM; 4 096 cycles a patch | `pixel_buffer`: a strip, ping-pong, BRAM; 5 120 (8 strips × 4 rows × 32 pixels × 5 chunks) |
+| In front of conv1 | `patch_buffer`: a whole patch, ping-pong, UltraRAM; 4 096 cycles a patch | `pixel_buffer`: a row group, ping-pong, BRAM; 5 120 (8 row groups × 4 rows × 32 pixels × 5 chunks) |
 | conv1 | `conv3x3_2mul`, 32 bands a step over the patch, 4 chunks: **4 129** cycles a patch | `conv3x3_tiled` (chunked, packed), 24 bands × 6 outputs a step, 5 steps a pixel: 5 × (1 024 + 33) = **5 285** |
 | conv1's DSPs (packed, groups of 8) | 3 pairs × 32 × 9 = 864 | 3 pairs × 24 × 9 = **648** |
 | Padding | 110 bands to 128 (18 zero weights) | 110 to 120 (10 zero weights) |
-| Readers' FIFOs | 64 | 512, BRAM (the strip buffer absorbs less of the bursts' jitter) |
-| **T** | 6 718 cycles a patch measured at 250 MHz, the reads | the reads (~6 700 at 250 MHz): conv1 5 285 and the strip buffer 5 120 under them |
+| Readers' FIFOs | 64 | 512, BRAM (the pixel buffer absorbs less of the bursts' jitter) |
+| **T** | 6 718 cycles a patch measured at 250 MHz, the reads | the reads (~6 700 at 250 MHz): conv1 5 285 and the pixel buffer 5 120 under them |
 
 - **Not a speed-up:** the kernel waits on DDR either way. What it saves: 216 DSPs and the patch
   buffer's UltraRAM; conv2-4 are unchanged.
@@ -110,7 +110,7 @@ line buffers hold 2 rows × 32 × 120 int8. The same arithmetic, so the same ans
 
 ## Zynq-7030 and 7020: conv1 chunked, no patch buffer (2026-11-06)
 
-conv1 as in `_tiled`: `pixel_buffer` (a strip of `READ_PORTS` rows) and `conv3x3_tiled` with a pixel's
+conv1 as in `_tiled`: `pixel_buffer` (a row group of `N_READ_PORTS` rows) and `conv3x3_tiled` with a pixel's
 bands in chunks of P1, packed. The DSPs do not change: on the 7020 the reads need P1 = 8 (7 bands
 would be 16 chunks, ~16 900 cycles, slower than the reads), on the 7030 the DSPs limit P1 to 12 (a
 chunk is whole 4-band words: 16 would need 432 DSPs). The gain is the patch buffer's block RAM.
@@ -121,7 +121,7 @@ chunk is whole 4-band words: 16 would need 432 DSPs). The gain is the patch buff
 | conv1 (`conv3x3_tiled`, chunked) | 10 × (1 024 + 33) = **10 570** (`conv3x3_2mul` 10 273: the lag of 33 is paid per chunk) | 14 × 1 057 = **14 798**, under the reads |
 | **T** | **10 570** (+3 %) | **15 360**, the reads, as before |
 | conv1's DSPs (packed, groups of 2) | 3 × 12 × 9 = 324 | 3 × 8 × 9 = 216 |
-| Patch buffer → strip buffer | ~60 BRAM36 → ~4 | 64 BRAM36 → ~4 (and `conv3x3_2mul`'s per-pixel sums, ~6) |
+| Patch buffer → pixel buffer | ~60 BRAM36 → ~4 | 64 BRAM36 → ~4 (and `conv3x3_2mul`'s per-pixel sums, ~6) |
 | Readers' FIFOs | 512, BRAM | 512, BRAM |
 
 - **To check on the build:** conv1 Final II = 1; the DSP count (216 / 324); BRAM36 (the 7020's
@@ -233,12 +233,12 @@ Routed, kernel alone (without the interconnects); by process in
   `read_rows_ahead` -> `read_patch_rows`, `acc_t` / `wgt_t` -> `sum_t` / `weight_t`, and others;
   `RELU_SHIFT` is now `bool RELU, int ROUND_BITS`. `tools/utilization.py` maps the old names in older
   reports to the new ones.
-- 2026-11-03: ZCU104 on trial with `read_patch_rows_simple` (`src/optimized/`): the same words in
+- 2026-11-03: ZCU104 on trial with `read_patch_rows` (`src/optimized/`): the same words in
   the same order, but from a plain `m_axi` pointer, one burst a patch row that HLS infers, no requests
   ahead; the readers' code reads like a plain loop. Each row now waits for DDR's first word, 8 rows a
   patch a port; estimate (not measured) +5-15 %, ~19-20.5 ms against 17.87. The 7030 and 7020 keep
   `read_patch_rows`. Not yet built: compare cycles a patch with the 2026-11-01 run (6 718 at 250 MHz).
-- 2026-11-03: the ZCU104 measured 20 ms with `read_patch_rows_simple` (17.87 ms with the read-ahead):
+- 2026-11-03: the ZCU104 measured 20 ms with `read_patch_rows` (17.87 ms with the read-ahead):
   kept, for the simpler readers.
 - 2026-11-03: ZCU104 on trial with ReLU, max pool and upsample as one process each (`relu_act`,
   `max_pool`, `upsample`; the last two new in `src/optimized/`) instead of `relu_pool`,
@@ -295,7 +295,7 @@ Routed, kernel alone (without the interconnects); by process in
   hand-written counter chain; the window centre's y and x come from p - W - 1 by shifts. Its unused
   `ROWS_PER_STEP` (always 3) is gone. The same answers bit for bit; **not built yet**: check csynth that
   the nest flattened at II = 1 and the cycles a patch and DSP / LUT / FF counts do not change.
-- 2026-11-04: the 7030 and 7020 kernels read with `read_patch_rows_simple` too (`PIXELS_PER_BURST`,
+- 2026-11-04: the 7030 and 7020 kernels read with `read_patch_rows` too (`PIXELS_PER_BURST`,
   `BURSTS_IN_FLIGHT` gone); `read_patch_rows` is kept but unused. Not built: check hls.log for the
   inferred read bursts and compare the cycles a patch with the last runs.
 - 2026-11-06: `justounetsimple_opt` at 250 MHz on five other images (`benchmark.ipynb`, speed_zcu104.md "Five images"): 7 563 cycles a
@@ -324,3 +324,4 @@ Routed, kernel alone (without the interconnects); by process in
 - 2026-11-09: `justounetsimple_opt_tiled` measured on the ZCU104 at 250 MHz, five images (`benchmark.ipynb`,
   speed_zcu104.md): 19.31 ms, 7 259 cycles a patch, the same labels as `_opt` (92.11 %); `_opt` 20.02 ms
   (7 524). Both held by their reads (8.5 and 8.2 GB/s); `_tiled` with 212 fewer DSPs and no UltraRAM.
+- 2026-12-18: the code's names matched to the thesis report (no change to what is computed): per-step channels `CHP_IN` / `CHP_OUT` (were `PI` / `PO`, `*_IN_PER_CYCLE` / `*_OUT_PER_CYCLE`, the simple kernels' `UI` / `UO`), groups `G_IN` / `G_OUT`, `B_CHUNK` / `N_CHUNKS` / `N_PASS`, `N_PPOS` / `N_OUTPOS`, `N_READ_PORTS`, `N_WORDS_PER_PIXEL`, `ROUND_BITS` (was `SHIFT` / `OUTPUT_SHIFT`), `iterating_sum`, `line_buffer`, `PACK_GROUP`, `TAPS_PER_STEP` (was `KT`); the pixel buffer's strips are row groups; `read_patch_rows_simple` is now `read_patch_rows` (the old one, unused, deleted).

@@ -19,7 +19,7 @@ constexpr int WAVELET_CHANNELS = MODEL_BANDS + 2 * SUBBAND_LENGTH;
 constexpr int MID_CHANNELS = 12;
 constexpr int CLASSES = 3;
 constexpr int BANDS_PER_WORD = 8;               // one 128-bit word
-constexpr int WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
+constexpr int N_WORDS_PER_PIXEL = CUBE_BANDS / BANDS_PER_WORD;
 
 constexpr int ZSCORE_FRAC_BITS = 5;             // fraction bits of the int8 z-scores
 constexpr int ACTIVATION_FRAC_BITS = 9;         // ... of the int16 activations

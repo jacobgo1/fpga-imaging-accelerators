@@ -6,16 +6,16 @@
 // Two multiplies in one DSP (AMD WP486). Output channels 2j and 2j + 1 share the
 // activation a, so their weights are packed
 //     (w_high * 2^SHIFT + w_low) * a = w_high * a * 2^SHIFT + w_low * a
-// and a sum of GROUP such products still holds both sums, as long as the low one
+// and a sum of PACK_GROUP such products still holds both sums, as long as the low one
 // fits SHIFT signed bits. Exact, bit for bit.
 //
 // SHIFT is the chip's, set by the DSP's wide input (SHIFT + 9 bits for the packed weight):
 //   UltraScale+ DSP48E2 (27 bits): 18;   7-series DSP48E1 (25 bits): 16.
-// GROUP follows from SHIFT and the activations' range (pack_group):
+// PACK_GROUP follows from SHIFT and the activations' range (pack_group):
 //   int8, -127 .. 127 (never -128):  8 on the DSP48E2, 2 on the DSP48E1;
 //   uint8, 0 .. 255:                 4 and 1.
 //
-// A module packs the weights once, at load (pack_weights), adds GROUP packed_mul
+// A module packs the weights once, at load (pack_weights), adds PACK_GROUP packed_mul
 // products and splits the sum with unpack_add. Packed next to the multiply instead,
 // HLS put the addition in the DSP's pre-adder and the RTL came out wrong (cosim failed).
 

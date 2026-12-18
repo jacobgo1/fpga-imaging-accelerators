@@ -26,7 +26,7 @@ namespace fmt = spectralpointwise1d_formats;
 constexpr int IMG_H = 9, IMG_W = 7, PIX = IMG_H * IMG_W;
 
 static uint16_t raw[PIX][CUBE_BANDS];
-static cube_word_t din[PIX * WORDS_PER_PIXEL];
+static cube_word_t din[PIX * N_WORDS_PER_PIXEL];
 static score_word_t dout[PIX];
 static int32_t want[PIX][4];
 
@@ -129,9 +129,9 @@ static int check_kernel() {
             raw[i][r] = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : std::lround(v));
         }
     for (int i = 0; i < PIX; i++)
-        for (int w = 0; w < WORDS_PER_PIXEL; w++)
+        for (int w = 0; w < N_WORDS_PER_PIXEL; w++)
             for (int l = 0; l < BANDS_PER_WORD; l++)
-                din[i * WORDS_PER_PIXEL + w][l] = raw[i][w * BANDS_PER_WORD + l];
+                din[i * N_WORDS_PER_PIXEL + w][l] = raw[i][w * BANDS_PER_WORD + l];
 
     int classes[3] = {0}, agree = 0;
     float worst = 0, lo = 1e9f, hi = -1e9f;

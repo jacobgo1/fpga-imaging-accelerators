@@ -88,3 +88,4 @@ Routed, kernel alone (without the interconnects); by process in
   cycles a pixel on the ZCU104 / 7030 / ZedBoard.
 - 2026-11-06: `justoliunet_bn_opt` with `conv1d` at 250 MHz on five other images (`benchmark.ipynb`, speed_zcu104.md "Five images"): 18.00
   cycles a pixel, 47.02 ms, as before. 92.90 % against the labels, as classify_fixed on the images checked.
+- 2026-12-18: the code's names matched to the thesis report (no change to what is computed): per-step channels `CHP_IN` / `CHP_OUT` (were `PI` / `PO`, `*_IN_PER_CYCLE` / `*_OUT_PER_CYCLE`, the simple kernels' `UI` / `UO`), groups `G_IN` / `G_OUT`, `B_CHUNK` / `N_CHUNKS` / `N_PASS`, `N_PPOS` / `N_OUTPOS`, `N_READ_PORTS`, `N_WORDS_PER_PIXEL`, `ROUND_BITS` (was `SHIFT` / `OUTPUT_SHIFT`), `iterating_sum`, `line_buffer`, `PACK_GROUP`, `TAPS_PER_STEP` (was `KT`); the pixel buffer's strips are row groups; `read_patch_rows_simple` is now `read_patch_rows` (the old one, unused, deleted).

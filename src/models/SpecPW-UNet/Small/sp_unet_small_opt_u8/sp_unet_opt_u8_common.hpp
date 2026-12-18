@@ -10,7 +10,7 @@
 // Each layer's fractions: its input's fraction bits (the layer before it, or the z-scores'),
 // its own. A layer's activation a means a * 2^-F, 0 .. 255; F is fixed, the same for every
 // image (tools/specpw_unet_act8.py --write chose it). The scores keep SCORE_FRAC_BITS, more
-// than final's sums have, so its SHIFT is negative: store_scores shifts them left, exactly.
+// than final's sums have, so its ROUND_BITS is negative: store_scores shifts them left, exactly.
 namespace u8 {
 #define U8_LAYER_FRACS(name, layer, in_frac, out_frac) \
     typedef layer_fracs<in_frac, weights::layer##_weight_frac, weights::layer##_bias_frac, out_frac> name

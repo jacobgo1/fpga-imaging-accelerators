@@ -23,33 +23,37 @@ constexpr int CONVSP3_SUM_FRAC_BITS = model_formats::ACT_FRAC2 + weights::convsp
 constexpr int SCORE_SHIFT = shared_formats::OUT_FRAC - CONVSP3_SUM_FRAC_BITS;
 static_assert(shared_formats::ACT_MAX == 255, "activation::relu8 saturates at 255");
 
+// The channels: 110 bands in, then the outputs of convsp1 and convsp2 (int8: a byte each).
+constexpr int MODEL_BANDS = sizeof(weights::convsp1_weight) / sizeof(weights::convsp1_bias);
+constexpr int CONVSP1_CHANNELS = sizeof(weights::convsp1_bias), CONVSP2_CHANNELS = sizeof(weights::convsp2_bias);
+
 template<int LANE> using lane_pixels = pixel_lane<BLOCK_PIXELS, LANES, LANE>;
 
 // INLINE: the wrapper goes, the module stays its own process.
 template<int LANE>
-void lane_convsp1(hls::stream<cube_word_t>& in, hls::stream<vec_t<uact_t, 24> >& out, int height, int width) {
+void lane_convsp1(hls::stream<cube_word_t>& in, hls::stream<vec_t<uact_t, CONVSP1_CHANNELS> >& out, int height, int width) {
     #pragma HLS INLINE
-    zscore_pointwise<WORDS_PER_PIXEL, FIRST_KEPT_WORD, BANDS_PER_WORD, shared_formats::PREP_FRAC,
-                     shared_formats::IN_MAX, shared_formats::A, shared_formats::B, 110, 24,
+    zscore_pointwise<N_WORDS_PER_PIXEL, FIRST_KEPT_WORD, BANDS_PER_WORD, shared_formats::PREP_FRAC,
+                     shared_formats::IN_MAX, shared_formats::A, shared_formats::B, MODEL_BANDS, CONVSP1_CHANNELS,
                      CONVSP1_SUM_FRAC_BITS - weights::convsp1_bias_frac, CONVSP1_SUM_FRAC_BITS - model_formats::ACT_FRAC1,
                      shared_formats::ACT_MAX, weights::convsp1_weight, weights::convsp1_bias,
                      ZSCORE_ON_DSPS, CONVSP1_ON_DSPS, lane_pixels<LANE> >(in, out, height, width);
 }
 
 template<int LANE>
-void lane_convsp2(hls::stream<vec_t<uact_t, 24> >& in, hls::stream<vec_t<uact_t, 12> >& out, int height, int width) {
+void lane_convsp2(hls::stream<vec_t<uact_t, CONVSP1_CHANNELS> >& in, hls::stream<vec_t<uact_t, CONVSP2_CHANNELS> >& out, int height, int width) {
     #pragma HLS INLINE
-    conv1x1<lane_pixels<LANE>, 24, 12, CONVSP2_OUT_PER_CYCLE, activation::relu8,
+    conv1x1<lane_pixels<LANE>, CONVSP1_CHANNELS, CONVSP2_CHANNELS, CONVSP2_CHP_OUT, activation::relu8,
             CONVSP2_SUM_FRAC_BITS - weights::convsp2_bias_frac, CONVSP2_SUM_FRAC_BITS - model_formats::ACT_FRAC2,
             weights::convsp2_weight, weights::convsp2_bias, CONVSP2_ON_DSPS>(in, out, height, width);
 }
 
 // The head: its sums, shifted to the scores in store_pixels_lanes.
 template<int LANE>
-void lane_convsp3(hls::stream<vec_t<uact_t, 12> >& in, hls::stream<vec_t<sum_t, CLASSES> >& out,
+void lane_convsp3(hls::stream<vec_t<uact_t, CONVSP2_CHANNELS> >& in, hls::stream<vec_t<sum_t, CLASSES> >& out,
                   int height, int width) {
     #pragma HLS INLINE
-    conv1x1<lane_pixels<LANE>, 12, CLASSES, CONVSP3_OUT_PER_CYCLE, activation::none,
+    conv1x1<lane_pixels<LANE>, CONVSP2_CHANNELS, CLASSES, CONVSP3_CHP_OUT, activation::none,
             CONVSP3_SUM_FRAC_BITS - weights::convsp3_bias_frac, 0,
             weights::convsp3_weight, weights::convsp3_bias, CONVSP3_ON_DSPS>(in, out, height, width);
 }

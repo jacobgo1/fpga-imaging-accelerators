@@ -7,25 +7,26 @@
 // T: the activations' type, int16 or uint8.
 template<int MAP_HEIGHT, int MAP_WIDTH, int CHANNELS, typename T = act_t>
 void upsample_patch(hls::stream<vec_t<T, CHANNELS> >& in, hls::stream<vec_t<T, CHANNELS> >& out) {
-    T line[MAP_WIDTH][CHANNELS];
-    #pragma HLS ARRAY_PARTITION variable=line type=complete dim=2
-    rows: for (int y = 0; y < MAP_HEIGHT; y++) {
-        take: for (int x = 0; x < MAP_WIDTH; x++) {
+    T row_buffer[MAP_WIDTH][CHANNELS];
+    #pragma HLS ARRAY_PARTITION variable=row_buffer type=complete dim=2
+    row_loop: for (int row = 0; row < MAP_HEIGHT; row++) {
+        read_loop: for (int col = 0; col < MAP_WIDTH; col++) {
             #pragma HLS PIPELINE II=1
-            const vec_t<T, CHANNELS> value = in.read();
+            const vec_t<T, CHANNELS> input_pixel = in.read();
             for (int ch = 0; ch < CHANNELS; ch++) {
                 #pragma HLS UNROLL
-                line[x][ch] = value.v[ch];
+                row_buffer[col][ch] = input_pixel.v[ch];
             }
         }
-        give: for (int i = 0; i < 4 * MAP_WIDTH; i++) {
+        write_loop: for (int out_idx = 0; out_idx < 4 * MAP_WIDTH; out_idx++) {
             #pragma HLS PIPELINE II=1
-            vec_t<T, CHANNELS> upsampled;
+            const int src_col = (out_idx % (2 * MAP_WIDTH)) / 2;
+            vec_t<T, CHANNELS> out_pixel;
             for (int ch = 0; ch < CHANNELS; ch++) {
                 #pragma HLS UNROLL
-                upsampled.v[ch] = line[(i % (2 * MAP_WIDTH)) / 2][ch];
+                out_pixel.v[ch] = row_buffer[src_col][ch];
             }
-            out.write(upsampled);
+            out.write(out_pixel);
         }
     }
 }

@@ -16,7 +16,7 @@ constexpr int PATCH_SIZE = 32;
 constexpr int CUBE_BANDS = 120;
 constexpr int MODEL_BANDS = 110;                // raw bands 8-117
 constexpr int CLASSES = 3;
-constexpr int READ_PORTS = 4;
+constexpr int N_READ_PORTS = 4;
 constexpr int BANDS_PER_WORD = 8;               // one 128-bit word
 
 constexpr int ZSCORE_FRAC_BITS = 5;             // fraction bits of the int8 z-scores
@@ -26,11 +26,11 @@ constexpr int SCORE_FRAC_BITS = 16;             // ... of the scores
 typedef hls::vector<uint16_t, BANDS_PER_WORD> cube_word_t;
 typedef hls::vector<int32_t, 4> score_word_t;   // 3 scores and the class
 
-// A layer's size in a kernel's table: input and output channels a cycle, and
+// A layer's size in a kernel's table: CHP_IN and CHP_OUT, the input and output channels a step, and
 // whether its multipliers are DSPs or LUTs.
-template<int IN_PER_CYCLE_, int OUT_PER_CYCLE_, bool DSP_>
+template<int CHP_IN_, int CHP_OUT_, bool DSP_>
 struct layer_size {
-    static constexpr int IN_PER_CYCLE = IN_PER_CYCLE_, OUT_PER_CYCLE = OUT_PER_CYCLE_;
+    static constexpr int CHP_IN = CHP_IN_, CHP_OUT = CHP_OUT_;
     static constexpr bool DSP = DSP_;
 };
 

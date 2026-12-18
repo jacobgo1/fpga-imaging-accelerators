@@ -3,7 +3,7 @@
 #include "../../../../../weights/quantized/sp_unet_small/sp_unet_small_int8.hpp"
 namespace weights = sp_unet_small_int8;
 
-// Each conv's inputs (UI) and outputs (UO) a cycle; cycles = H * W * K*K * IN/UI * OUT/UO.
+// Each conv's CHP_IN inputs and CHP_OUT outputs a step; cycles = H * W * K*K * IN/CHP_IN * OUT/CHP_OUT.
 // T = 18432 cycles a patch (~49 ms an image at 250 MHz), 769 multipliers.
 namespace sizes {
 //                                           in -> out  size     cycles  multipliers

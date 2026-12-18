@@ -47,7 +47,7 @@ RENAMED = {
     'conv1d_engine': 'conv1d', 'conv1d_stream': 'conv1d', 'conv1d_map': 'conv1d', 'conv1d_positions': 'conv1d',
     'dense_scores': 'dense_map', 'dense_stream': 'dense_positions',
     'pool_assemble': 'pool_to_map', 'pool_pairs': 'pool1d', 'pool_adjacent': 'pool1d', 'pool1d_wide': 'pool1d',
-    'read_rows_ahead': 'read_patch_rows', 'read_pixels_ahead': 'read_pixels', 'patch_buffer_run': 'patch_buffer_body',
+    'read_rows_ahead': 'read_patch_rows', 'read_patch_rows_simple': 'read_patch_rows', 'read_pixels_ahead': 'read_pixels', 'patch_buffer_run': 'patch_buffer_body',
 }
 # HLS's operator instances in the golden kernels, by their short name.
 OPERATORS = {'fmul': 'float multipliers (fmul)', 'fadd': 'float adders (fadd)',

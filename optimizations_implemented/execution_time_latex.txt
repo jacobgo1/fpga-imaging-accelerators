@@ -1,0 +1,477 @@
+% Execution time: predicted cycles of each layer (the cycle model, Section \ref{sec:perf-model}) on the
+% ZCU104 (solid lines) and the Zynq-7020 (dashed), and the predicted and measured times.
+% Generated; needs pgfplots (compat 1.18), float, and the report's \hrow macro.
+% Predicted total cycles: 665 patches (2D) or 653 016 pixels (1D) times T, as the measured cycles a patch are counted.
+% The Zynq-7020 2D-Justo-UNet-Simple run (143.8 ms) was the build with the patch buffer; the current one predicts the same T.
+
+\section{Execution time}
+\label{sec:execution_time}
+
+\subsection{Execution time of 1D-Justo-Liunet and 1D-Justo-Liunet-BN}
+\begin{figure}[H]
+  \centering
+  \pgfplotsset{
+    cyclesplot/.style={
+      width=\textwidth, height=8.5cm, ylabel={Predicted cycles a pixel},
+      ymin=-12, ymax=125, ytick={0,20,40,60,80,100,120}, enlarge x limits=0.05,
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      line width=1.4pt, mark size=2.5pt,
+    },
+    numbers above/.style={draw=none, mark=none, forget plot, nodes near coords, point meta=explicit symbolic,
+      nodes near coords align={above}, every node near coord/.append style={font=\scriptsize, text=black, inner sep=1.5pt, yshift=1.5pt}},
+    numbers below/.style={numbers above, nodes near coords align={below}, every node near coord/.append style={yshift=-4pt}},
+    numbers above right/.style={numbers above, every node near coord/.append style={anchor=south west, xshift=1pt}},
+    numbers above left/.style={numbers above, every node near coord/.append style={anchor=south east, xshift=-1pt}},
+    numbers below right/.style={numbers above, every node near coord/.append style={anchor=north west, xshift=1pt, yshift=-4pt}},
+    numbers below left/.style={numbers above, every node near coord/.append style={anchor=north east, xshift=-1pt, yshift=-4pt}},
+  }
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      legend style={at={(0.5,1.03)}, anchor=south, legend columns=1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read Patch,Normalize,Convolution 1,Convolution 2,Convolution 3,Convolution 4,Dense Layer,Store Result}]
+      \addplot[color=violet, mark=*] coordinates {(Read Patch,7.5) (Normalize,15) (Convolution 1,17) (Convolution 2,16) (Convolution 3,18) (Convolution 4,16) (Dense Layer,16) (Store Result,1)};
+      \addplot[color=violet, dashed, mark=square*] coordinates {(Read Patch,30) (Normalize,30) (Convolution 1,102) (Convolution 2,92) (Convolution 3,108) (Convolution 4,96) (Dense Layer,48) (Store Result,1)};
+      \legend{{\texttt{1D-Justo-Liunet} / \texttt{1D-Justo-Liunet-BN}, ZCU104}, {\texttt{1D-Justo-Liunet} / \texttt{1D-Justo-Liunet-BN}, Zynq-7020}}
+      \addplot[numbers above] coordinates {(Read Patch,30) [30] (Convolution 1,102) [102] (Convolution 1,17) [17] (Convolution 3,108) [108] (Convolution 3,18) [18] (Convolution 4,96) [96] (Dense Layer,48) [48] (Dense Layer,16) [16]};
+      \addplot[numbers below] coordinates {(Read Patch,7.5) [7.5] (Normalize,30) [30] (Normalize,15) [15] (Convolution 2,92) [92] (Convolution 2,16) [16] (Convolution 4,16) [16] (Store Result,1) [1]};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles per pixel of each layer of 1D-Justo-LiuNet and 1D-Justo-LiuNet-BN on the ZCU104 (solid) and the Zynq-7020 (dashed). On both, the slowest layer, Convolution 3, sets the pace: 18 cycles a pixel on the ZCU104 and 108 on the Zynq-7020.}
+  \label{fig:pred-cycles-justoliunet}
+\end{figure}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a pixel and execution time of 1D-Justo-LiuNet and 1D-Justo-LiuNet-BN on the ZCU104 at 250\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches); measured: the mean over five such images.}
+  \label{tab:exec-justoliunet-zcu104}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & Convolution 3 & 18 & 11\,754\,288 & 47.02 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & Convolution 3 & 18 & 11\,755\,000 & 47.02 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+0 \\ (+0.0\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+712 \\ (+0.0\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.00 \\ (+0.0\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a pixel and execution time of 1D-Justo-LiuNet and 1D-Justo-LiuNet-BN on the Zynq-7020 (ZedBoard) at 76.189\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches).}
+  \label{tab:exec-justoliunet-zynq7020}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & Convolution 3 & 108 & 70\,525\,728 & 925.67 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & Convolution 3 & 108 & 70\,528\,157 & 925.70 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+0 \\ (+0.0\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+2\,429 \\ (+0.0\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.03 \\ (+0.0\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\subsection{Execution time of 1D-SpectralPointwise}
+\begin{figure}[H]
+  \centering
+  \pgfplotsset{
+    cyclesplot/.style={
+      width=\textwidth, height=8.5cm, ylabel={Predicted cycles a pixel (one lane)},
+      ymin=-3.5, ymax=35, ytick={0,5,10,15,20,25,30,35}, enlarge x limits=0.05,
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      line width=1.4pt, mark size=2.5pt,
+    },
+    numbers above/.style={draw=none, mark=none, forget plot, nodes near coords, point meta=explicit symbolic,
+      nodes near coords align={above}, every node near coord/.append style={font=\scriptsize, text=black, inner sep=1.5pt, yshift=1.5pt}},
+    numbers below/.style={numbers above, nodes near coords align={below}, every node near coord/.append style={yshift=-4pt}},
+    numbers above right/.style={numbers above, every node near coord/.append style={anchor=south west, xshift=1pt}},
+    numbers above left/.style={numbers above, every node near coord/.append style={anchor=south east, xshift=-1pt}},
+    numbers below right/.style={numbers above, every node near coord/.append style={anchor=north west, xshift=1pt, yshift=-4pt}},
+    numbers below left/.style={numbers above, every node near coord/.append style={anchor=north east, xshift=-1pt, yshift=-4pt}},
+  }
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      legend style={at={(0.5,1.03)}, anchor=south, legend columns=-1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read Patch,Normalize + Pointwise-Convolution 1,Pointwise-Convolution 2,Pointwise-Convolution 3}]
+      \addplot[color=teal, mark=*] coordinates {(Read Patch,15) (Normalize + Pointwise-Convolution 1,15) (Pointwise-Convolution 2,12) (Pointwise-Convolution 3,3)};
+      \addplot[color=teal, dashed, mark=square*] coordinates {(Read Patch,30) (Normalize + Pointwise-Convolution 1,30) (Pointwise-Convolution 2,12) (Pointwise-Convolution 3,3)};
+      \legend{{\texttt{1D-SpectralPointwise}, ZCU104}, {\texttt{1D-SpectralPointwise}, Zynq-7020}}
+      \addplot[numbers above] coordinates {(Read Patch,30) [30] (Read Patch,15) [15] (Normalize + Pointwise-Convolution 1,30) [30] (Normalize + Pointwise-Convolution 1,15) [15] (Pointwise-Convolution 2,12) [12]};
+      \addplot[numbers below] coordinates {(Pointwise-Convolution 3,3) [3]};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles per pixel of each layer of one lane of 1D-SpectralPointwise on the ZCU104 (solid) and the Zynq-7020 (dashed). The read and the first layer set the pace of a lane. The ZCU104 runs four lanes side by side, so the kernel takes $15 / 4 = 3.75$ cycles a pixel; the Zynq-7020 runs two, $30 / 2 = 15$ cycles a pixel.}
+  \label{fig:pred-cycles-spectralpointwise1d}
+\end{figure}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a pixel and execution time of 1D-SpectralPointwise on the ZCU104 at 250\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches); measured: the mean over five such images. The kernel is held by its reads from DDR (12.9\,GB/s).}
+  \label{tab:exec-spectralpointwise1d-zcu104}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}Read Patch, Normalize + \\ Pointwise-Convolution 1\end{tabular} & 3.75 & 2\,448\,810 & 9.80 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & DDR reads & 4.64 & 3\,027\,500 & 12.11 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & -- & \begin{tabular}[c]{@{}c@{}}+0.89 \\ (+23.7\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+578\,690 \\ (+23.6\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+2.31 \\ (+23.6\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a pixel and execution time of 1D-SpectralPointwise on the Zynq-7020 (ZedBoard) at 76.189\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches). The kernel is held by its reads from DDR (1.16\,GB/s of the 1.25\,GB/s the model needs).}
+  \label{tab:exec-spectralpointwise1d-zynq7020}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}Read Patch, Normalize + \\ Pointwise-Convolution 1\end{tabular} & 15 & 9\,795\,240 & 128.57 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & DDR reads & 15.75 & 10\,285\,515 & 135.00 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & -- & \begin{tabular}[c]{@{}c@{}}+0.75 \\ (+5.0\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+490\,275 \\ (+5.0\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+6.43 \\ (+5.0\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\subsection{Execution time of 2D-Justo-Unet-Simple}
+\begin{figure}[H]
+  \centering
+  \pgfplotsset{
+    cyclesplot/.style={
+      width=\textwidth, height=8.5cm, ylabel={Predicted cycles per patch},
+      ymin=-1800, ymax=17500, ytick={0,4000,8000,12000,16000}, enlarge x limits=0.05,
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      line width=1.4pt, mark size=2.5pt,
+    },
+    numbers above/.style={draw=none, mark=none, forget plot, nodes near coords, point meta=explicit symbolic,
+      nodes near coords align={above}, every node near coord/.append style={font=\scriptsize, text=black, inner sep=1.5pt, yshift=1.5pt}},
+    numbers below/.style={numbers above, nodes near coords align={below}, every node near coord/.append style={yshift=-4pt}},
+    numbers above right/.style={numbers above, every node near coord/.append style={anchor=south west, xshift=1pt}},
+    numbers above left/.style={numbers above, every node near coord/.append style={anchor=south east, xshift=-1pt}},
+    numbers below right/.style={numbers above, every node near coord/.append style={anchor=north west, xshift=1pt, yshift=-4pt}},
+    numbers below left/.style={numbers above, every node near coord/.append style={anchor=north east, xshift=-1pt, yshift=-4pt}},
+  }
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      legend style={at={(0.5,1.03)}, anchor=south, legend columns=-1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read Patch,Pixel Buffer,Convolution 1,Max Pool 1,Convolution 2,Max Pool 2,Upsample 1,Convolution 3,Upsample 2,Convolution 4,Store Result}]
+      \addplot[color=orange, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,5120) (Convolution 1,5285) (Max Pool 1,1024) (Convolution 2,3276) (Max Pool 2,256) (Upsample 1,320) (Convolution 3,1638) (Upsample 2,1280) (Convolution 4,3171) (Store Result,1024)};
+      \addplot[color=orange, dashed, mark=square*] coordinates {(Read Patch,15360) (Pixel Buffer,15360) (Convolution 1,14798) (Max Pool 1,1024) (Convolution 2,9216) (Max Pool 2,256) (Upsample 1,320) (Convolution 3,9216) (Upsample 2,1280) (Convolution 4,9216) (Store Result,1024)};
+      \legend{{\texttt{2D-Justo-Unet-Simple}, ZCU104}, {\texttt{2D-Justo-Unet-Simple}, Zynq-7020}}
+      \addplot[numbers above] coordinates {(Read Patch,15360) [15\,360] (Pixel Buffer,15360) [15\,360] (Pixel Buffer,5120) [5\,120] (Convolution 1,14798) [14\,798] (Convolution 1,5285) [5\,285] (Convolution 2,9216) [9\,216] (Convolution 2,3276) [3\,276] (Upsample 1,320) [320] (Convolution 3,9216) [9\,216] (Convolution 3,1638) [1\,638] (Convolution 4,9216) [9\,216] (Convolution 4,3171) [3\,171]};
+      \addplot[numbers below] coordinates {(Read Patch,3840) [3\,840] (Max Pool 1,1024) [1\,024] (Max Pool 2,256) [256] (Upsample 2,1280) [1\,280] (Store Result,1024) [1\,024]};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of 2D-Justo-UNet-Simple on the ZCU104 (solid) and the Zynq-7020 (dashed). On the ZCU104 the slowest layer, Convolution 1, sets the pace with 5\,285 cycles a patch; on the Zynq-7020 the two read ports and the pixel buffer do, with 15\,360.}
+  \label{fig:pred-cycles-justounetsimple}
+\end{figure}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of 2D-Justo-UNet-Simple on the ZCU104 at 250\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches); measured: the mean over five such images. The kernel is held by its reads from DDR (8.5\,GB/s).}
+  \label{tab:exec-justounetsimple-zcu104}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & Convolution 1 & 5\,285 & 3\,514\,525 & 14.06 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & DDR reads & 7\,259 & 4\,827\,500 & 19.31 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & -- & \begin{tabular}[c]{@{}c@{}}+1\,974 \\ (+37.4\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+1\,312\,975 \\ (+37.4\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+5.25 \\ (+37.4\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of 2D-Justo-UNet-Simple on the Zynq-7020 (ZedBoard) at 76.189\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches). The kernel is held by its reads from DDR (1.14\,GB/s of the 1.25\,GB/s the model needs).}
+  \label{tab:exec-justounetsimple-zynq7020}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}Read Patch, \\ Pixel Buffer\end{tabular} & 15\,360 & 10\,214\,400 & 134.07 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & DDR reads & 16\,480 & 10\,955\,978 & 143.80 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & -- & \begin{tabular}[c]{@{}c@{}}+1\,120 \\ (+7.3\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+741\,578 \\ (+7.3\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+9.73 \\ (+7.3\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\subsection{Execution time of WaveletCNN}
+\begin{figure}[H]
+  \centering
+  \pgfplotsset{
+    cyclesplot/.style={
+      width=\textwidth, height=8.5cm, ylabel={Predicted cycles per patch},
+      ymin=-3300, ymax=33500, ytick={0,5000,10000,15000,20000,25000,30000}, enlarge x limits=0.05,
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\small},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      line width=1.4pt, mark size=2.5pt,
+    },
+    numbers above/.style={draw=none, mark=none, forget plot, nodes near coords, point meta=explicit symbolic,
+      nodes near coords align={above}, every node near coord/.append style={font=\scriptsize, text=black, inner sep=1.5pt, yshift=1.5pt}},
+    numbers below/.style={numbers above, nodes near coords align={below}, every node near coord/.append style={yshift=-4pt}},
+    numbers above right/.style={numbers above, every node near coord/.append style={anchor=south west, xshift=1pt}},
+    numbers above left/.style={numbers above, every node near coord/.append style={anchor=south east, xshift=-1pt}},
+    numbers below right/.style={numbers above, every node near coord/.append style={anchor=north west, xshift=1pt, yshift=-4pt}},
+    numbers below left/.style={numbers above, every node near coord/.append style={anchor=north east, xshift=-1pt, yshift=-4pt}},
+  }
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      legend style={at={(0.5,1.03)}, anchor=south, legend columns=-1, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read Patch,Pixel Buffer,DWT + Projection,2D-Convolution,Pointwise-Convolution Head,Store Result}]
+      \addplot[color=brown, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,8192) (DWT + Projection,8192) (2D-Convolution,6342) (Pointwise-Convolution Head,1024) (Store Result,1024)};
+      \addplot[color=brown, dashed, mark=square*] coordinates {(Read Patch,15360) (Pixel Buffer,29696) (DWT + Projection,29696) (2D-Convolution,25368) (Pointwise-Convolution Head,1024) (Store Result,1024)};
+      \legend{{\texttt{WaveletCNN}, ZCU104}, {\texttt{WaveletCNN}, Zynq-7020}}
+      \addplot[numbers above] coordinates {(Pixel Buffer,29696) [29\,696] (Pixel Buffer,8192) [8\,192] (DWT + Projection,29696) [29\,696] (DWT + Projection,8192) [8\,192] (2D-Convolution,25368) [25\,368] (2D-Convolution,6342) [6\,342] (Store Result,1024) [1\,024]};
+      \addplot[numbers below] coordinates {(Read Patch,15360) [15\,360] (Read Patch,3840) [3\,840] (Pointwise-Convolution Head,1024) [1\,024]};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of WaveletCNN on the ZCU104 (solid) and the Zynq-7020 (dashed). On both, the fused DWT and projection and the pixel buffer set the pace: 8\,192 cycles a patch on the ZCU104 and 29\,696 on the Zynq-7020.}
+  \label{fig:pred-cycles-waveletcnn}
+\end{figure}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of WaveletCNN on the ZCU104 at 250\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches); measured: the mean over five such images.}
+  \label{tab:exec-waveletcnn-zcu104}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}Pixel Buffer, \\ DWT + Projection\end{tabular} & 8\,192 & 5\,447\,680 & 21.79 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}Pixel Buffer, \\ DWT + Projection\end{tabular} & 8\,218 & 5\,465\,000 & 21.86 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+26 \\ (+0.3\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+17\,320 \\ (+0.3\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.07 \\ (+0.3\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of WaveletCNN on the Zynq-7020 (ZedBoard) at 76.189\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches).}
+  \label{tab:exec-waveletcnn-zynq7020}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}Pixel Buffer, \\ DWT + Projection\end{tabular} & 29\,696 & 19\,747\,840 & 259.20 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}Pixel Buffer, \\ DWT + Projection\end{tabular} & 29\,721 & 19\,763\,427 & 259.40 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+25 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+15\,587 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.20 \\ (+0.1\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\subsection{Execution time of SP-Unet}
+\begin{figure}[H]
+  \centering
+  \pgfplotsset{
+    cyclesplot/.style={
+      width=\textwidth, height=8.8cm, ylabel={Predicted cycles a patch},
+      ymin=-9000, ymax=86000, ytick={0,20000,40000,60000,80000}, enlarge x limits=0.05,
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\footnotesize},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      line width=1.4pt, mark size=2.5pt,
+    },
+    numbers above/.style={draw=none, mark=none, forget plot, nodes near coords, point meta=explicit symbolic,
+      nodes near coords align={above}, every node near coord/.append style={font=\scriptsize, text=black, inner sep=1.5pt, yshift=1.5pt}},
+    numbers below/.style={numbers above, nodes near coords align={below}, every node near coord/.append style={yshift=-4pt}},
+    numbers above right/.style={numbers above, every node near coord/.append style={anchor=south west, xshift=1pt}},
+    numbers above left/.style={numbers above, every node near coord/.append style={anchor=south east, xshift=-1pt}},
+    numbers below right/.style={numbers above, every node near coord/.append style={anchor=north west, xshift=1pt, yshift=-4pt}},
+    numbers below left/.style={numbers above, every node near coord/.append style={anchor=north east, xshift=-1pt, yshift=-4pt}},
+  }
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      legend style={at={(0.5,1.03)}, anchor=south, legend columns=2, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read Patch,Pixel Buffer,Pointwise-Convolution 1,Pointwise-Convolution 2,Pointwise-Convolution 3,Double 2D-Convolution 1a,Double 2D-Convolution 1b,Duplicate for Skip,Max Pool 1,Double 2D-Convolution 2a,Double 2D-Convolution 2b,Max Pool 2}]
+      \addplot[color=red!70, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,7168) (Pointwise-Convolution 1,7168) (Pointwise-Convolution 2,6144) (Pointwise-Convolution 3,6144) (Double 2D-Convolution 1a,9513) (Double 2D-Convolution 1b,9513) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,9828) (Double 2D-Convolution 2b,9828) (Max Pool 2,256)};
+      \addplot[color=blue!60, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,14336) (Pointwise-Convolution 1,14336) (Pointwise-Convolution 2,16384) (Pointwise-Convolution 3,12288) (Double 2D-Convolution 1a,33824) (Double 2D-Convolution 1b,33824) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,34944) (Double 2D-Convolution 2b,34944) (Max Pool 2,256)};
+      \addplot[color=green!60!black, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,14336) (Pointwise-Convolution 1,14336) (Pointwise-Convolution 2,16384) (Pointwise-Convolution 3,16384) (Double 2D-Convolution 1a,67648) (Double 2D-Convolution 1b,67648) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,69888) (Double 2D-Convolution 2b,69888) (Max Pool 2,256)};
+      \addplot[color=red!70, dashed, mark=square*] coordinates {(Read Patch,30720) (Pixel Buffer,30720) (Pointwise-Convolution 1,73728) (Pointwise-Convolution 2,73728) (Pointwise-Convolution 3,73728) (Double 2D-Convolution 1a,76176) (Double 2D-Convolution 1b,76176) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,59184) (Double 2D-Convolution 2b,59184) (Max Pool 2,256)};
+      \legend{{\texttt{SP-Unet-Small}, ZCU104}, {\texttt{SP-Unet-Medium}, ZCU104}, {\texttt{SP-Unet-Large}, ZCU104}, {\texttt{SP-Unet-Small}, Zynq-7020}}
+      \addplot[numbers above] coordinates {(Read Patch,30720) [30\,720] (Pixel Buffer,14336) [14\,336] (Pixel Buffer,7168) [7\,168] (Pointwise-Convolution 1,73728) [73\,728] (Pointwise-Convolution 2,73728) [73\,728] (Pointwise-Convolution 2,16384) [16\,384] (Pointwise-Convolution 3,16384) [16\,384] (Double 2D-Convolution 1a,76176) [76\,176] (Double 2D-Convolution 1a,67648) [67\,648] (Double 2D-Convolution 1a,33824) [33\,824] (Double 2D-Convolution 1a,9513) [9\,513] (Double 2D-Convolution 1b,76176) [76\,176] (Double 2D-Convolution 1b,67648) [67\,648] (Double 2D-Convolution 1b,33824) [33\,824] (Double 2D-Convolution 1b,9513) [9\,513] (Double 2D-Convolution 2a,69888) [69\,888] (Double 2D-Convolution 2a,59184) [59\,184] (Double 2D-Convolution 2a,34944) [34\,944] (Double 2D-Convolution 2a,9828) [9\,828] (Double 2D-Convolution 2b,69888) [69\,888] (Double 2D-Convolution 2b,59184) [59\,184] (Double 2D-Convolution 2b,34944) [34\,944] (Double 2D-Convolution 2b,9828) [9\,828]};
+      \addplot[numbers below] coordinates {(Read Patch,3840) [3\,840] (Pixel Buffer,30720) [30\,720] (Pointwise-Convolution 1,14336) [14\,336] (Pointwise-Convolution 1,7168) [7\,168] (Pointwise-Convolution 2,6144) [6\,144] (Pointwise-Convolution 3,73728) [73\,728] (Pointwise-Convolution 3,6144) [6\,144] (Duplicate for Skip,1024) [1\,024] (Max Pool 1,1024) [1\,024] (Max Pool 2,256) [256]};
+      \addplot[numbers below right] coordinates {(Pointwise-Convolution 3,12288) [12\,288]};
+    \end{axis}
+  \end{tikzpicture}
+
+  \vspace{0.3cm}
+
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      symbolic x coords={Upsample 1,2D-Convolution 1,Double 2D-Convolution 3a,Double 2D-Convolution 3b,Upsample 2,2D-Convolution 2,Concatenate,Double 2D-Convolution 4a,Double 2D-Convolution 4b,Store Result}]
+      \addplot[color=red!70, mark=*] coordinates {(Upsample 1,320) (2D-Convolution 1,9828) (Double 2D-Convolution 3a,9828) (Double 2D-Convolution 3b,9828) (Upsample 2,1280) (2D-Convolution 2,9513) (Concatenate,1024) (Double 2D-Convolution 4a,8456) (Double 2D-Convolution 4b,8456) (Store Result,1024)};
+      \addplot[color=blue!60, mark=*] coordinates {(Upsample 1,320) (2D-Convolution 1,34944) (Double 2D-Convolution 3a,34944) (Double 2D-Convolution 3b,26208) (Upsample 2,1280) (2D-Convolution 2,33824) (Concatenate,1024) (Double 2D-Convolution 4a,33824) (Double 2D-Convolution 4b,25368) (Store Result,1024)};
+      \addplot[color=green!60!black, mark=*] coordinates {(Upsample 1,320) (2D-Convolution 1,69888) (Double 2D-Convolution 3a,69888) (Double 2D-Convolution 3b,69888) (Upsample 2,1280) (2D-Convolution 2,67648) (Concatenate,1024) (Double 2D-Convolution 4a,67648) (Double 2D-Convolution 4b,67648) (Store Result,1024)};
+      \addplot[color=red!70, dashed, mark=square*] coordinates {(Upsample 1,320) (2D-Convolution 1,59184) (Double 2D-Convolution 3a,59184) (Double 2D-Convolution 3b,59184) (Upsample 2,1280) (2D-Convolution 2,76176) (Concatenate,1024) (Double 2D-Convolution 4a,76176) (Double 2D-Convolution 4b,76176) (Store Result,1024)};
+      \addplot[numbers above] coordinates {(2D-Convolution 1,69888) [69\,888] (2D-Convolution 1,59184) [59\,184] (2D-Convolution 1,34944) [34\,944] (2D-Convolution 1,9828) [9\,828] (Double 2D-Convolution 3a,69888) [69\,888] (Double 2D-Convolution 3a,59184) [59\,184] (Double 2D-Convolution 3a,34944) [34\,944] (Double 2D-Convolution 3a,9828) [9\,828] (Double 2D-Convolution 3b,69888) [69\,888] (Double 2D-Convolution 3b,59184) [59\,184] (Double 2D-Convolution 3b,26208) [26\,208] (Double 2D-Convolution 3b,9828) [9\,828] (2D-Convolution 2,76176) [76\,176] (2D-Convolution 2,67648) [67\,648] (2D-Convolution 2,33824) [33\,824] (2D-Convolution 2,9513) [9\,513] (Double 2D-Convolution 4a,76176) [76\,176] (Double 2D-Convolution 4a,67648) [67\,648] (Double 2D-Convolution 4a,33824) [33\,824] (Double 2D-Convolution 4a,8456) [8\,456] (Double 2D-Convolution 4b,76176) [76\,176] (Double 2D-Convolution 4b,67648) [67\,648] (Double 2D-Convolution 4b,25368) [25\,368] (Double 2D-Convolution 4b,8456) [8\,456]};
+      \addplot[numbers below] coordinates {(Upsample 1,320) [320] (Upsample 2,1280) [1\,280] (Concatenate,1024) [1\,024] (Store Result,1024) [1\,024]};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of SpecPW-UNet on the ZCU104 (solid) and of SpecPW-UNet-Small on the Zynq-7020 (dashed; medium and large do not fit that chip). The top plot shows the first half of the layers and the bottom plot the second half. Where the models have the same value, the number is shown once. On the ZCU104 the $3 \times 3$ convolutions on the $16 \times 16$ maps set the pace, with 9\,828, 34\,944 and 69\,888 cycles a patch; on the Zynq-7020 those on the $32 \times 32$ maps do, with 76\,176.}
+  \label{fig:pred-cycles-specpw-unet}
+\end{figure}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of SpecPW-UNet on the ZCU104 at 250\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches); measured: the mean over five such images.}
+  \label{tab:exec-specpw-unet-zcu104}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \multicolumn{5}{|c|}{\textbf{SP-Unet-Small}} \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 9\,828 & 6\,535\,620 & 26.14 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 9\,857 & 6\,555\,000 & 26.22 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+29 \\ (+0.3\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+19\,380 \\ (+0.3\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.08 \\ (+0.3\,\%)\end{tabular} \\ \hline
+    \multicolumn{5}{|c|}{\textbf{SP-Unet-Medium}} \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 34\,944 & 23\,237\,760 & 92.95 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 34\,996 & 23\,272\,500 & 93.09 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+52 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+34\,740 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.14 \\ (+0.1\,\%)\end{tabular} \\ \hline
+    \multicolumn{5}{|c|}{\textbf{SP-Unet-Large}} \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 69\,888 & 46\,475\,520 & 185.90 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 69\,977 & 46\,535\,000 & 186.14 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+89 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+59\,480 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.24 \\ (+0.1\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of SpecPW-UNet-Small on the Zynq-7020 (ZedBoard) at 76.189\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches).}
+  \label{tab:exec-specpw-unet-zynq7020}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $32 \times 32$ maps\end{tabular} & 76\,176 & 50\,657\,040 & 664.89 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $32 \times 32$ maps\end{tabular} & 76\,270 & 50\,719\,017 & 665.70 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+94 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+61\,977 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.81 \\ (+0.1\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\subsection{Execution time of SP-Unet with u8 activation optimization}
+\begin{figure}[H]
+  \centering
+  \pgfplotsset{
+    cyclesplot/.style={
+      width=\textwidth, height=8.8cm, ylabel={Predicted cycles a patch},
+      ymin=-4500, ymax=45000, ytick={0,10000,20000,30000,40000}, enlarge x limits=0.05,
+      xtick=data, x tick label style={rotate=45, anchor=north east, font=\footnotesize},
+      scaled y ticks=false, ymajorgrids,
+      yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={\,}},
+      line width=1.4pt, mark size=2.5pt,
+    },
+    numbers above/.style={draw=none, mark=none, forget plot, nodes near coords, point meta=explicit symbolic,
+      nodes near coords align={above}, every node near coord/.append style={font=\scriptsize, text=black, inner sep=1.5pt, yshift=1.5pt}},
+    numbers below/.style={numbers above, nodes near coords align={below}, every node near coord/.append style={yshift=-4pt}},
+    numbers above right/.style={numbers above, every node near coord/.append style={anchor=south west, xshift=1pt}},
+    numbers above left/.style={numbers above, every node near coord/.append style={anchor=south east, xshift=-1pt}},
+    numbers below right/.style={numbers above, every node near coord/.append style={anchor=north west, xshift=1pt, yshift=-4pt}},
+    numbers below left/.style={numbers above, every node near coord/.append style={anchor=north east, xshift=-1pt, yshift=-4pt}},
+  }
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      legend style={at={(0.5,1.03)}, anchor=south, legend columns=2, font=\small,
+                    /tikz/every even column/.append style={column sep=0.5cm}},
+      symbolic x coords={Read Patch,Pixel Buffer,Pointwise-Convolution 1,Pointwise-Convolution 2,Pointwise-Convolution 3,Double 2D-Convolution 1a,Double 2D-Convolution 1b,Duplicate for Skip,Max Pool 1,Double 2D-Convolution 2a,Double 2D-Convolution 2b,Max Pool 2}]
+      \addplot[color=red!70, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,4096) (Pointwise-Convolution 1,4096) (Pointwise-Convolution 2,6144) (Pointwise-Convolution 3,6144) (Double 2D-Convolution 1a,6342) (Double 2D-Convolution 1b,6342) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,6552) (Double 2D-Convolution 2b,6552) (Max Pool 2,256)};
+      \addplot[color=blue!60, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,14336) (Pointwise-Convolution 1,14336) (Pointwise-Convolution 2,16384) (Pointwise-Convolution 3,12288) (Double 2D-Convolution 1a,16912) (Double 2D-Convolution 1b,16912) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,17472) (Double 2D-Convolution 2b,17472) (Max Pool 2,256)};
+      \addplot[color=green!60!black, mark=*] coordinates {(Read Patch,3840) (Pixel Buffer,14336) (Pointwise-Convolution 1,14336) (Pointwise-Convolution 2,16384) (Pointwise-Convolution 3,16384) (Double 2D-Convolution 1a,33824) (Double 2D-Convolution 1b,33824) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,34944) (Double 2D-Convolution 2b,34944) (Max Pool 2,256)};
+      \addplot[color=red!70, dashed, mark=square*] coordinates {(Read Patch,30720) (Pixel Buffer,30720) (Pointwise-Convolution 1,36864) (Pointwise-Convolution 2,36864) (Pointwise-Convolution 3,36864) (Double 2D-Convolution 1a,38088) (Double 2D-Convolution 1b,38088) (Duplicate for Skip,1024) (Max Pool 1,1024) (Double 2D-Convolution 2a,39456) (Double 2D-Convolution 2b,39456) (Max Pool 2,256)};
+      \legend{{\texttt{SP-Unet-Small-u8}, ZCU104}, {\texttt{SP-Unet-Medium-u8}, ZCU104}, {\texttt{SP-Unet-Large-u8}, ZCU104}, {\texttt{SP-Unet-Small-u8}, Zynq-7020}}
+      \addplot[numbers above] coordinates {(Read Patch,30720) [30\,720] (Pixel Buffer,14336) [14\,336] (Pixel Buffer,4096) [4\,096] (Pointwise-Convolution 1,36864) [36\,864] (Pointwise-Convolution 2,36864) [36\,864] (Pointwise-Convolution 2,16384) [16\,384] (Pointwise-Convolution 2,6144) [6\,144] (Double 2D-Convolution 1a,38088) [38\,088] (Double 2D-Convolution 1a,33824) [33\,824] (Double 2D-Convolution 1a,16912) [16\,912] (Double 2D-Convolution 1a,6342) [6\,342] (Double 2D-Convolution 1b,38088) [38\,088] (Double 2D-Convolution 1b,33824) [33\,824] (Double 2D-Convolution 1b,16912) [16\,912] (Double 2D-Convolution 1b,6342) [6\,342] (Double 2D-Convolution 2a,39456) [39\,456] (Double 2D-Convolution 2a,34944) [34\,944] (Double 2D-Convolution 2a,17472) [17\,472] (Double 2D-Convolution 2a,6552) [6\,552] (Double 2D-Convolution 2b,39456) [39\,456] (Double 2D-Convolution 2b,34944) [34\,944] (Double 2D-Convolution 2b,17472) [17\,472] (Double 2D-Convolution 2b,6552) [6\,552]};
+      \addplot[numbers below] coordinates {(Read Patch,3840) [3\,840] (Pixel Buffer,30720) [30\,720] (Pointwise-Convolution 1,14336) [14\,336] (Pointwise-Convolution 1,4096) [4\,096] (Pointwise-Convolution 3,36864) [36\,864] (Pointwise-Convolution 3,16384) [16\,384] (Pointwise-Convolution 3,12288) [12\,288] (Pointwise-Convolution 3,6144) [6\,144] (Duplicate for Skip,1024) [1\,024] (Max Pool 1,1024) [1\,024] (Max Pool 2,256) [256]};
+    \end{axis}
+  \end{tikzpicture}
+
+  \vspace{0.3cm}
+
+  \begin{tikzpicture}
+    \begin{axis}[cyclesplot,
+      symbolic x coords={Upsample 1,2D-Convolution 1,Double 2D-Convolution 3a,Double 2D-Convolution 3b,Upsample 2,2D-Convolution 2,Concatenate,Double 2D-Convolution 4a,Double 2D-Convolution 4b,Store Result}]
+      \addplot[color=red!70, mark=*] coordinates {(Upsample 1,320) (2D-Convolution 1,6552) (Double 2D-Convolution 3a,6552) (Double 2D-Convolution 3b,6552) (Upsample 2,1280) (2D-Convolution 2,6342) (Concatenate,1024) (Double 2D-Convolution 4a,6342) (Double 2D-Convolution 4b,4228) (Store Result,1024)};
+      \addplot[color=blue!60, mark=*] coordinates {(Upsample 1,320) (2D-Convolution 1,17472) (Double 2D-Convolution 3a,17472) (Double 2D-Convolution 3b,13104) (Upsample 2,1280) (2D-Convolution 2,16912) (Concatenate,1024) (Double 2D-Convolution 4a,16912) (Double 2D-Convolution 4b,12684) (Store Result,1024)};
+      \addplot[color=green!60!black, mark=*] coordinates {(Upsample 1,320) (2D-Convolution 1,34944) (Double 2D-Convolution 3a,34944) (Double 2D-Convolution 3b,34944) (Upsample 2,1280) (2D-Convolution 2,33824) (Concatenate,1024) (Double 2D-Convolution 4a,33824) (Double 2D-Convolution 4b,33824) (Store Result,1024)};
+      \addplot[color=red!70, dashed, mark=square*] coordinates {(Upsample 1,320) (2D-Convolution 1,39456) (Double 2D-Convolution 3a,39456) (Double 2D-Convolution 3b,29592) (Upsample 2,1280) (2D-Convolution 2,38088) (Concatenate,1024) (Double 2D-Convolution 4a,38088) (Double 2D-Convolution 4b,38088) (Store Result,1024)};
+      \addplot[numbers above] coordinates {(2D-Convolution 1,39456) [39\,456] (2D-Convolution 1,34944) [34\,944] (2D-Convolution 1,17472) [17\,472] (2D-Convolution 1,6552) [6\,552] (Double 2D-Convolution 3a,39456) [39\,456] (Double 2D-Convolution 3a,34944) [34\,944] (Double 2D-Convolution 3a,17472) [17\,472] (Double 2D-Convolution 3a,6552) [6\,552] (Double 2D-Convolution 3b,34944) [34\,944] (Double 2D-Convolution 3b,13104) [13\,104] (Double 2D-Convolution 3b,6552) [6\,552] (2D-Convolution 2,38088) [38\,088] (2D-Convolution 2,33824) [33\,824] (2D-Convolution 2,16912) [16\,912] (2D-Convolution 2,6342) [6\,342] (Double 2D-Convolution 4a,38088) [38\,088] (Double 2D-Convolution 4a,33824) [33\,824] (Double 2D-Convolution 4a,16912) [16\,912] (Double 2D-Convolution 4a,6342) [6\,342] (Double 2D-Convolution 4b,38088) [38\,088] (Double 2D-Convolution 4b,33824) [33\,824] (Double 2D-Convolution 4b,12684) [12\,684] (Double 2D-Convolution 4b,4228) [4\,228]};
+      \addplot[numbers below] coordinates {(Upsample 1,320) [320] (Upsample 2,1280) [1\,280] (Concatenate,1024) [1\,024] (Store Result,1024) [1\,024]};
+      \addplot[numbers below left] coordinates {(Double 2D-Convolution 3b,29592) [29\,592]};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Predicted cycles a $32 \times 32$ patch of each layer of SpecPW-UNet with uint8 activations on the ZCU104 (solid) and of SpecPW-UNet-Small with uint8 activations on the Zynq-7020 (dashed). The top plot shows the first half of the layers and the bottom plot the second half. Where the models have the same value, the number is shown once. The $3 \times 3$ convolutions on the $16 \times 16$ maps set the pace, with 6\,552, 17\,472 and 34\,944 cycles a patch on the ZCU104 and 39\,456 on the Zynq-7020.}
+  \label{fig:pred-cycles-specpw-unet-u8}
+\end{figure}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of SpecPW-UNet with uint8 activations on the ZCU104 at 250\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches); measured: the mean over five such images. SP-Unet-Small-u8 is held by its reads from DDR (8.5\,GB/s).}
+  \label{tab:exec-specpw-unet-u8-zcu104}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \multicolumn{5}{|c|}{\textbf{SP-Unet-Small-u8}} \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 6\,552 & 4\,357\,080 & 17.43 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & DDR reads & 7\,258 & 4\,827\,500 & 19.31 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & -- & \begin{tabular}[c]{@{}c@{}}+706 \\ (+10.8\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+470\,420 \\ (+10.8\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+1.88 \\ (+10.8\,\%)\end{tabular} \\ \hline
+    \multicolumn{5}{|c|}{\textbf{SP-Unet-Medium-u8}} \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 17\,472 & 11\,618\,880 & 46.48 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 17\,503 & 11\,640\,000 & 46.56 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+31 \\ (+0.2\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+21\,120 \\ (+0.2\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.08 \\ (+0.2\,\%)\end{tabular} \\ \hline
+    \multicolumn{5}{|c|}{\textbf{SP-Unet-Large-u8}} \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 34\,944 & 23\,237\,760 & 92.95 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 34\,993 & 23\,270\,000 & 93.08 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & same & \begin{tabular}[c]{@{}c@{}}+49 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+32\,240 \\ (+0.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+0.13 \\ (+0.1\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}
+
+
+\begin{table}[H]
+  \centering
+  \caption{Predicted and measured bottleneck, cycles a patch and execution time of SpecPW-UNet-Small with uint8 activations on the Zynq-7020 (ZedBoard) at 76.189\,MHz, for one $598 \times 1092$ image (653\,016 pixels, 665 patches); measured: the mean over five such images. The kernel reads only 0.37\,GB/s, so DDR does not explain the 27\,\% it is over the model.}
+  \label{tab:exec-specpw-unet-u8-zynq7020}
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \hrow & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{layer/module}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Bottleneck} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{cycles}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Execution} \\ \textbf{time (ms)}\end{tabular} \\
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Predicted from} \\ \textbf{calculations}\end{tabular} & \begin{tabular}[c]{@{}c@{}}$3 \times 3$ convolutions \\ on $16 \times 16$ maps\end{tabular} & 39\,456 & 26\,238\,240 & 344.38 \\ \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Measured on FPGA} \\ \textbf{during inference}\end{tabular} & not known & 50\,156 & 33\,355\,544 & 437.80 \\
+    \noalign{\hrule height 1.2pt}
+    \textbf{Difference}                                                                             & -- & \begin{tabular}[c]{@{}c@{}}+10\,700 \\ (+27.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+7\,117\,304 \\ (+27.1\,\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}+93.42 \\ (+27.1\,\%)\end{tabular} \\ \hline
+  \end{tabular}
+\end{table}

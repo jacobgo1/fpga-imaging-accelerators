@@ -121,7 +121,7 @@ burst reads) and the same formats, so the same answers bit for bit. What had to 
 
 - **Folding.** Each layer takes one output position at a time and spreads it over steps:
   $\mathit{OCP}$ output channels and $\mathit{ICP}$ input channels a cycle, all 6 taps, the
-  input-channel chunks summed in an accumulator (`conv1d` with `POSITIONS = 1`, `conv1d.hpp`).
+  input-channel chunks summed in an accumulator (`conv1d` with `N_PPOS = 1`, `conv1d.hpp`).
 - **Spectral streaming.** From conv1 on, a layer's input arrives one position at a time
   and its `position_windows` process keeps a window of the last 6 (a 1D line buffer, as `conv3x3_tiled_patch` keeps
   two image lines). Whole feature maps in wide FIFOs and registers, as on the ZCU104,

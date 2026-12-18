@@ -89,7 +89,7 @@ class JustoLiuNetOptTests(unittest.TestCase):
 #include <vector>
 int main(int, char** argv) {{
     const int n = atoi(argv[3]);
-    std::vector<cube_word_t> din(n * WORDS_PER_PIXEL);
+    std::vector<cube_word_t> din(n * N_WORDS_PER_PIXEL);
     std::vector<score_word_t> dout(n);
     FILE* f = fopen(argv[1], "rb");
     if (fread(din.data(), sizeof(cube_word_t), din.size(), f) != din.size()) return 1;

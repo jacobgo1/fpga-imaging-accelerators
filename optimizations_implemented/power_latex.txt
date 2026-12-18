@@ -1,0 +1,93 @@
+% Power: Vivado report_power estimates of the routed designs (vectorless: default toggle rates, no
+% simulation activity), so estimates, not measurements. Generated from
+% build/K/zcu104/reports/impl/power.rpt (ZCU104; the _simple kernels: build/K/zcu104/latest/) and
+% opu-system's vivado/projects/K_BOARD/K_BOARD.runs/impl_1/System_wrapper_power_routed.rpt (ZedBoard,
+% PicoBoB), the same runs as utilization/. Kernel: the HLS kernel instance (report_power, By Hierarchy);
+% PS: the processing system (PS8 / PS7); Static: the whole device; Other: the rest of the block design
+% (AXI data movers, interconnect; on the ZedBoard also the kernel clock's MMCM), so each row adds up.
+% Needs the multirow and float packages.
+
+\section{Power}
+\label{sec:power}
+
+\begin{table}[H]
+  \centering
+  \caption{Estimated on-chip power of every kernel on the ZCU104 (Vivado \texttt{report\_power} after
+  routing, default activity). Kernel: the HLS accelerator alone; PS: the processing system; static: the whole device; other: the rest of the block design (AXI data movers and interconnect).}
+  \label{tab:power-zcu104}
+  \begin{tabular}{|c|c|c|c|c|c|c|c|}
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Model}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Version}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Clock} \\ \textbf{(MHz)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Kernel} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{PS} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Static} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Other} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{(W)}\end{tabular} \\
+    \hline
+    \multirow{3}{*}{\texttt{1D-SpectralPointwise}} & Golden & 187.5 & 0.50 & 2.64 & 0.69 & 0.05 & 3.88 \\ \cline{2-8}
+     & Simple & 250.0 & 0.49 & 2.65 & 0.69 & 0.07 & 3.90 \\ \cline{2-8}
+     & Optimized & 250.0 & 3.58 & 2.67 & 0.72 & 0.13 & 7.10 \\ \hline
+    \multirow{3}{*}{\texttt{1D-Justo-Liunet}} & Golden & 187.5 & 1.25 & 2.64 & 0.70 & 0.05 & 4.64 \\ \cline{2-8}
+     & Simple & 187.5 & 1.20 & 2.65 & 0.70 & 0.04 & 4.59 \\ \cline{2-8}
+     & Optimized & 250.0 & 7.81 & 2.65 & 0.75 & 0.11 & 11.32 \\ \hline
+    \multirow{3}{*}{\texttt{1D-Justo-Liunet-BN}} & Golden & 187.5 & 1.27 & 2.64 & 0.70 & 0.05 & 4.66 \\ \cline{2-8}
+     & Simple & 187.5 & 1.86 & 2.65 & 0.70 & 0.05 & 5.26 \\ \cline{2-8}
+     & Optimized & 250.0 & 8.01 & 2.65 & 0.76 & 0.10 & 11.52 \\ \hline
+    \multirow{4}{*}{\texttt{2D-Justo-Unet-Simple}} & Golden & 187.5 & 2.53 & 2.64 & 0.71 & 0.05 & 5.93 \\ \cline{2-8}
+     & Simple & 250.0 & 0.87 & 2.65 & 0.70 & 0.07 & 4.29 \\ \cline{2-8}
+     & Optimized & 250.0 & 3.95 & 2.67 & 0.72 & 0.14 & 7.48 \\ \cline{2-8}
+     & Optimized, tiled & 250.0 & 3.70 & 2.67 & 0.72 & 0.13 & 7.22 \\ \hline
+    \multirow{3}{*}{\texttt{WaveletCNN}} & Golden & 187.5 & 0.85 & 2.64 & 0.70 & 0.06 & 4.25 \\ \cline{2-8}
+     & Simple & 250.0 & 0.55 & 2.65 & 0.70 & 0.06 & 3.96 \\ \cline{2-8}
+     & Optimized & 250.0 & 2.02 & 2.67 & 0.71 & 0.13 & 5.53 \\ \hline
+    \multirow{4}{*}{\texttt{SP-Unet-Small}} & Golden & 187.5 & 1.04 & 2.64 & 0.71 & 0.05 & 4.44 \\ \cline{2-8}
+     & Simple & 250.0 & 2.75 & 2.65 & 0.72 & 0.07 & 6.19 \\ \cline{2-8}
+     & Optimized & 250.0 & 5.25 & 2.67 & 0.73 & 0.13 & 8.78 \\ \cline{2-8}
+     & Optimized, uint8 & 250.0 & 5.97 & 2.67 & 0.74 & 0.14 & 9.52 \\ \hline
+    \multirow{4}{*}{\texttt{SP-Unet-Medium}} & Golden & 187.5 & 1.04 & 2.64 & 0.71 & 0.06 & 4.45 \\ \cline{2-8}
+     & Simple & 250.0 & 4.22 & 2.65 & 0.73 & 0.07 & 7.67 \\ \cline{2-8}
+     & Optimized & 250.0 & 5.99 & 2.67 & 0.74 & 0.13 & 9.53 \\ \cline{2-8}
+     & Optimized, uint8 & 250.0 & 9.37 & 2.67 & 0.77 & 0.16 & 12.97 \\ \hline
+    \multirow{4}{*}{\texttt{SP-Unet-Large}} & Golden & 187.5 & 1.62 & 2.64 & 0.71 & 0.07 & 5.04 \\ \cline{2-8}
+     & Simple & 187.5 & 3.49 & 2.65 & 0.73 & 0.05 & 6.92 \\ \cline{2-8}
+     & Optimized & 250.0 & 5.88 & 2.67 & 0.74 & 0.13 & 9.42 \\ \cline{2-8}
+     & Optimized, uint8 & 250.0 & 7.28 & 2.67 & 0.75 & 0.16 & 10.86 \\ \hline
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Estimated on-chip power of the optimized kernels on the ZedBoard (Zynq-7020), kernel at 78.1\,MHz, in the
+  OPU base design (Vivado \texttt{report\_power} after routing, default activity). Kernel: the HLS accelerator alone; PS: the processing system; static: the whole device; other: the rest of the block design
+  (AXI data movers and interconnect, and the MMCM that makes the kernel clock, 0.12\,W).}
+  \label{tab:power-zedboard}
+  \begin{tabular}{|c|c|c|c|c|c|}
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Model}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Kernel} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{PS} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Static} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Other} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{(W)}\end{tabular} \\
+    \hline
+    \texttt{1D-SpectralPointwise} & 0.44 & 1.50 & 0.16 & 0.18 & 2.28 \\ \hline
+    \texttt{1D-Justo-Liunet} & 0.67 & 1.50 & 0.17 & 0.17 & 2.51 \\ \hline
+    \texttt{1D-Justo-Liunet-BN} & 0.68 & 1.50 & 0.17 & 0.17 & 2.52 \\ \hline
+    \texttt{2D-Justo-Unet-Simple} & 0.80 & 1.50 & 0.18 & 0.18 & 2.66 \\ \hline
+    \texttt{WaveletCNN} & 0.17 & 1.50 & 0.15 & 0.18 & 2.00 \\ \hline
+    \texttt{SP-Unet-Small} & 0.52 & 1.50 & 0.18 & 0.17 & 2.37 \\ \hline
+    \texttt{SP-Unet-Small-u8} & 0.55 & 1.50 & 0.18 & 0.17 & 2.40 \\ \hline
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Estimated on-chip power of the optimized kernels on PicoBoB (Zynq-7030, HYPSO-2), kernel at 100.0\,MHz, in the
+  OPU base design (Vivado \texttt{report\_power} after routing, default activity). Kernel: the HLS accelerator alone; PS: the processing system; static: the whole device; other: the rest of the block design
+  (AXI data movers and interconnect).}
+  \label{tab:power-picobob}
+  \begin{tabular}{|c|c|c|c|c|c|}
+    \hline
+    \begin{tabular}[c]{@{}c@{}}\textbf{Model}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Kernel} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{PS} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Static} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Other} \\ \textbf{(W)}\end{tabular} & \begin{tabular}[c]{@{}c@{}}\textbf{Total} \\ \textbf{(W)}\end{tabular} \\
+    \hline
+    \texttt{1D-SpectralPointwise} & 1.36 & 1.51 & 0.16 & 0.09 & 3.12 \\ \hline
+    \texttt{1D-Justo-Liunet} & 1.42 & 1.50 & 0.16 & 0.05 & 3.13 \\ \hline
+    \texttt{1D-Justo-Liunet-BN} & 1.39 & 1.50 & 0.16 & 0.04 & 3.09 \\ \hline
+    \texttt{2D-Justo-Unet-Simple} & 1.52 & 1.51 & 0.16 & 0.08 & 3.27 \\ \hline
+    \texttt{WaveletCNN} & 0.29 & 1.51 & 0.15 & 0.08 & 2.03 \\ \hline
+    \texttt{SP-Unet-Small-u8} & 1.08 & 1.50 & 0.16 & 0.06 & 2.80 \\ \hline
+    \texttt{SP-Unet-Medium-u8} & 0.96 & 1.50 & 0.16 & 0.04 & 2.66 \\ \hline
+    \texttt{SP-Unet-Large-u8} & 1.10 & 1.50 & 0.16 & 0.05 & 2.81 \\ \hline
+  \end{tabular}
+\end{table}
+
